@@ -19,6 +19,27 @@ window.PROJETS = {
 
 window.MAQUETTES = [
   {
+    dossier: "entreprise-mutuelle-emails",
+    projet: "entreprise-mutuelle",
+    titre: "E-mails de la plateforme",
+    description: "Les 6 e-mails envoyés, aux couleurs du client ou de YODAN, sans donnée de santé.",
+    tests: true,
+    ecrans: ["Invitation", "Relance", "Code de vérification", "Résultat disponible", "Accès à la plateforme", "Invitation psychologue"],
+    roles: ["Participant", "Comptes client", "Équipe YODAN", "Psychologue"],
+    maj: "2026-11-29",
+  },
+  {
+    dossier: "entreprise-mutuelle-email-invitation",
+    projet: "entreprise-mutuelle",
+    remplacePar: "entreprise-mutuelle-emails",
+    titre: "E-mail d'invitation participant",
+    description: "Invitation au bilan aux couleurs du client : logo, campagne et période.",
+    tests: true,
+    ecrans: ["E-mail"],
+    roles: ["Participant"],
+    maj: "2026-11-29",
+  },
+  {
     dossier: "entreprise-mutuelle-plateforme-v2",
     projet: "entreprise-mutuelle",
     titre: "Plateforme Entreprise & Mutuelle (v1.5 : entretien psychologue)",

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maquette - E-mail d'invitation participant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Exo:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=1.1.0">
+</head>
+<body>
+  <div class="mock-banner" role="note">Maquette — données fictives</div>
+  <header class="mock-bar">
+    <div class="mock-title">E-mail d'invitation participant<span>Entreprise &amp; Mutuelle — maquette du 29/11/2026</span></div>
+    <label class="mock-field"><span>Client fictif</span><select id="client-select"></select></label>
+    <div class="device-switch" role="group" aria-label="Affichage">
+      <button type="button" data-device="pc" class="on" aria-pressed="true">PC</button>
+      <button type="button" data-device="mobile" aria-pressed="false">Mobile</button>
+    </div>
+    <button type="button" class="notes-toggle" id="notes-toggle" aria-pressed="true">Notes UX</button>
+  </header>
+
+  <div class="layout with-notes" id="layout">
+    <main id="stage">
+      <div class="device pc" id="device">
+        <div class="mail-frame" id="mail"></div>
+      </div>
+    </main>
+    <aside class="notes" id="notes" aria-label="Notes UX">
+      <div id="tests-box"></div>
+      <div id="notes-body"></div>
+    </aside>
+  </div>
+
+  <script src="app.js?v=1.1.0"></script>
+  <script src="tests.js?v=1.1.0"></script>
+</body>
+</html>
