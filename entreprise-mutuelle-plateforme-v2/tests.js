@@ -383,6 +383,7 @@ function runTests() {
     db.accounts.filter((a) => a.role === "PSYCHOLOGUE" && a.active).forEach((p) => {
       const all = E.psyRows(db, p, NOW);
       eq(Object.keys(E.INTERVIEW).reduce((s, st) => s + E.psyRows(db, p, NOW, { state: st }).length, 0), all.length, `${p.nom} : somme des statuts`);
+      eq(all.length, db.responses.filter((r) => r.completedAt <= NOW && E.isAssignedPsy(db, p, r)).length, `${p.nom} : tuiles = bilans terminés de ses campagnes`);
       eq(E.psychologueStats(db, p.id, NOW).campagnes, db.campaigns.filter((k) => k.psychologueIds.includes(p.id)).length, `${p.nom} : campagnes`);
     });
   });
@@ -476,15 +477,31 @@ function runTests() {
     assert(VP.avis && VP.report, "psychologue de la campagne : rapport + avis");
     if (other) { eq(E.interviewView(db, other, r, NOW).report, null, "psychologue d'une autre campagne : rien"); assert(!E.canSeeResponse(db, other, r, NOW), "dossier refusé"); }
   });
-  test("Visibilité · la liste du psychologue est sous pseudonyme, sans nom, e-mail ni téléphone, limitée à ses campagnes", (db) => {
+  test("Visibilité · psychologue : même liste que l'Admin Yodan (nom, e-mail, téléphone) pour ses campagnes, sans les « Sans réponse », rien ailleurs", (db) => {
+    const admin = acc(db, "ADMIN_YODAN");
+    let sawRows = false;
     db.accounts.filter((a) => a.role === "PSYCHOLOGUE" && a.active).forEach((p) => {
-      const rows = E.psyRows(db, p, NOW), json = JSON.stringify(rows);
-      rows.forEach((x) => {
-        const r = E.byId(db.responses, x.responseId);
-        assert(E.campaignOf(db, r).psychologueIds.includes(p.id), `${p.nom} : ${r.pseudo} hors de ses campagnes`);
-        assert(!json.includes(r.email) && !json.includes(r.tel) && !json.includes(`"${r.nom}"`), `${p.nom} : coordonnées de ${r.pseudo}`);
+      db.campaigns.forEach((k) => {
+        const mine = E.participantRows(db, p, k.id, NOW);
+        if (!k.psychologueIds.includes(p.id)) { eq(mine, [], `${p.nom} : ${k.nom} hors de ses campagnes`); return; }
+        eq(mine, E.participantRows(db, admin, k.id, NOW).filter((row) => row.responseId), `${p.nom} / ${k.nom} : mêmes lignes que l'Admin (répondants)`);
+        mine.forEach((row) => {
+          assert(row.statut !== "Sans réponse" && row.zone, `${p.nom} : ${row.pseudo} sans réponse dans la liste`);
+          const r = E.byId(db.responses, row.responseId);
+          assert(row.email === r.email && row.tel === r.tel && row.nom === `${r.prenom} ${r.nom}`, `${p.nom} : coordonnées de ${row.pseudo}`);
+          sawRows = true;
+        });
       });
+      const viaList = E.psyRows(db, p, NOW);
+      eq(viaList.length, db.campaigns.reduce((s, k) => s + E.participantRows(db, p, k.id, NOW).length, 0), `${p.nom} : « Mes entretiens » = somme de ses campagnes`);
     });
+    assert(sawRows, "le jeu fictif contient des lignes pour un psychologue");
+    const off = { ...db.accounts.find((a) => a.role === "PSYCHOLOGUE" && a.active), active: false };
+    db.campaigns.forEach((k) => eq(E.participantRows(db, off, k.id, NOW), [], `psychologue désactivé : ${k.nom}`));
+    const silent = db.invitees.find((i) => !db.responses.some((r) => r.inviteeId === i.id && r.completedAt <= NOW) && E.campaignOf(db, i).psychologueIds.length);
+    const psyOfSilent = E.byId(db.accounts, E.campaignOf(db, silent).psychologueIds[0]);
+    throws(() => E.remind(db, psyOfSilent, silent.id, NOW), "relance réservée à l'Admin Yodan");
+    assert(!E.canAccess(psyOfSilent, "campaign") && !E.canAccess(psyOfSilent, "participants"), "pas d'écran campagne (tableau de bord, export) pour le psychologue");
   });
   test("Droits · décisions : médecin-conseil refusé hors de ses régions ; superviseur principal, assistante sociale et psychologue refusés ; vert refusé", (db) => {
     const k = enCours(db, "C2");

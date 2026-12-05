@@ -87,7 +87,7 @@
     window.scrollTo(0, 0);
   }
   function latestCampaign(clientId) { return S.db.campaigns.filter((k) => k.clientId === clientId && E.day(k.start) <= S.now).sort((x, y) => E.day(y.start) - E.day(x.start))[0]; }
-  function loginAs(accountId) { S.accountId = accountId; S.mode = "app"; const a = me(); go(HOME[a.role]); }
+  function loginAs(accountId) { S.accountId = accountId; S.mode = "app"; S.ui.pf = {}; S.ui.psy = {}; const a = me(); go(HOME[a.role]); }
 
   /* ---------- Thème ---------- */
   function currentTheme() {
@@ -606,7 +606,8 @@
       <h2>Par groupe</h2>${groups}${comp}`;
   }
 
-  function participantsBlock(k) {
+  /** Liste des participants d'une campagne. `psy` : vue du psychologue (mêmes colonnes, sans « Sans réponse », ni export, ni relance). */
+  function participantsBlock(k, { psy = false } = {}) {
     const f = S.ui.pf, c = client(k.clientId);
     const all = E.participantRows(S.db, me(), k.id, S.now);
     const q = (s) => String(s || "").toLowerCase();
@@ -617,19 +618,19 @@
       <label class="field"><span>Nom</span><input type="text" data-filter="pf.nom" value="${esc(f.nom || "")}"></label>
       <label class="field"><span>E-mail</span><input type="text" data-filter="pf.email" value="${esc(f.email || "")}"></label>
       <label class="field"><span>Téléphone</span><input type="text" data-filter="pf.tel" value="${esc(f.tel || "")}"></label>
-      <label class="field"><span>Statut</span><select data-filter="pf.statut"><option value="">Tous</option>${["Sans réponse", "Risque faible", "Risque modéré", "Risque critique"].map((s) => opt(s, s, f.statut)).join("")}</select></label>
+      <label class="field"><span>Statut</span><select data-filter="pf.statut"><option value="">Tous</option>${[...(psy ? [] : ["Sans réponse"]), "Risque faible", "Risque modéré", "Risque critique"].map((s) => opt(s, s, f.statut)).join("")}</select></label>
       <label class="field"><span>Couleur</span><select data-filter="pf.zone"><option value="">Toutes</option>${E.ZONES.map((z) => opt(z, E.ZONE[z].couleur, f.zone)).join("")}</select></label>
       <label class="field"><span>Entretien</span><select data-filter="pf.entretien"><option value="">Tous</option>${Object.entries(E.INTERVIEW).map(([k2, l]) => opt(k2, l, f.entretien)).join("")}</select></label>
-      <div class="grow"><button class="btn ghost" type="button" data-act="parts-export" data-id="${k.id}">Exporter (tableur)</button></div>
+      ${psy ? "" : `<div class="grow"><button class="btn ghost" type="button" data-act="parts-export" data-id="${k.id}">Exporter (tableur)</button></div>`}
     </div>
-    <p class="count">${rows.length} sur ${plural(all.length, "participant")}</p>
+    <p class="count">${rows.length} sur ${plural(all.length, "participant")}${psy ? ` ayant répondu` : ""}</p>
     <div class="table-wrap"><table class="rt"><thead><tr><th>Nom</th><th>E-mail</th><th>Téléphone</th><th>${E.UNIT_WORD[c.type].One}</th><th>Statut</th><th>Couleur</th><th>Entretien</th><th>Dernière relance</th><th>Actions</th></tr></thead><tbody>
     ${rows.length ? rows.slice(0, 150).map((r) => `<tr>${td("Nom", `${esc(r.nom)}${r.horsListe ? ' <span class="badge plain info">hors liste</span>' : ""}`)}${td("E-mail", esc(r.email))}${td("Téléphone", `<span class="nowrap">${esc(r.tel)}</span>`)}${td(E.UNIT_WORD[c.type].One, esc(unitName(c.id, r.unitId)))}
       ${td("Statut", r.zone ? `${esc(r.statut)} <span class="muted small">· score ${r.scoreGlobal}/10</span>` : '<span class="muted">Sans réponse</span>')}
       ${td("Couleur", r.zone ? zoneBadge(r.zone, E.ZONE[r.zone].couleur) : "—")}
       ${td("Entretien", r.entretien ? itwBadge(r.entretien) : "—")}
       ${td("Dernière relance", r.lastReminder ? E.fmtDate(r.lastReminder) : "—")}
-      ${td("Actions", `<div class="actions">${r.responseId ? `<button class="btn sm ghost" type="button" data-act="detail" data-id="${r.responseId}" data-from="campaign">Voir le détail</button>` : `<button class="btn sm ghost" type="button" data-act="remind" data-id="${r.inviteeId}">Relancer par e-mail</button>`}</div>`)}</tr>`).join("")
+      ${td("Actions", `<div class="actions">${psy ? `<button class="btn sm${r.entretien === "VALIDE" ? " ghost" : ""}" type="button" data-act="nav-itw" data-id="${r.responseId}">${r.entretien === "VALIDE" ? "Consulter" : r.entretien === "BROUILLON" ? "Reprendre" : "Ouvrir"}</button>` : r.responseId ? `<button class="btn sm ghost" type="button" data-act="detail" data-id="${r.responseId}" data-from="campaign">Voir le détail</button>` : `<button class="btn sm ghost" type="button" data-act="remind" data-id="${r.inviteeId}">Relancer par e-mail</button>`}</div>`)}</tr>`).join("")
       : '<tr class="empty"><td colspan="9">Aucun participant ne correspond aux filtres.</td></tr>'}
     </tbody></table></div>${rows.length > 150 ? '<p class="count">150 premières lignes affichées (maquette).</p>' : ""}`;
   }
@@ -639,38 +640,49 @@
     const a = me(), r = E.byId(S.db.responses, S.params.responseId);
     const back = S.params.from === "campaign" ? `<button type="button" data-act="nav" data-screen="campaign" data-campaign="${r?.campaignId}">← Retour aux participants</button>` : S.params.from === "care" ? '<button type="button" data-act="nav" data-screen="care">← Retour à « À prendre en charge »</button>' : '<button type="button" data-act="nav" data-screen="validation">← Retour à la validation</button>';
     if (!r || !E.canSeeResponse(S.db, a, r, S.now)) { return `<div class="crumbs">${back}</div><div class="banner err">Ce dossier n'est pas (ou plus) dans votre périmètre.</div>`; }
-    const admin = a.role === "ADMIN_YODAN", c = client(r.clientId), k = camp(r.campaignId), z = r.result.profil;
-    const st = E.careState(S.db, r, S.now);
-    const v = E.imc(r.poids, r.taille), cat = E.imcCategorie(v);
-    const names = (id) => { const x = E.byId(S.db.accounts, id); return x ? `${x.nom} (${E.ROLES[x.role]})` : "—"; };
-    const decLabel = (d) => d.role === "ADMIN_YODAN" ? ' <span class="badge yodan plain">validée par YODAN</span>' : "";
+    const admin = a.role === "ADMIN_YODAN", c = client(r.clientId), k = camp(r.campaignId);
     return `<div class="crumbs no-print">${back}</div>
     <div class="print-head"><img src="${esc(c.logo || LOGO_YODAN)}" alt=""><div><strong>Bilan individuel — confidentiel</strong><br><span class="small">${esc(k.nom)} · édité le ${E.fmtDate(S.now)}</span></div></div>
     <div class="page-head"><div><p class="eyebrow">${esc(c.nom)} · ${esc(k.nom)} · ${esc(unitName(c.id, r.unitId))}</p><h1>${admin ? esc(`${r.prenom} ${r.nom}`) : "Participant " + esc(r.pseudo)}</h1>
       <div class="small muted">Identifiant ${esc(r.pseudo)} · test terminé le ${E.fmtDateTime(r.completedAt)}</div></div>
       ${admin ? `<div class="actions no-print"><button class="btn ghost" type="button" data-act="print" data-id="${r.id}">Exporter en PDF</button><button class="btn ghost" type="button" data-act="send-result" data-id="${r.id}">Envoyer le résultat au participant</button></div>` : ""}</div>
     <div class="two-col">
-      <section class="card"><h3>Résultat</h3><div class="result-head"><span class="big-badge ${z}">${esc(E.ZONE[z].libelle)}</span><div><strong>${esc(E.ZONE[z].risque)}</strong><br>Score global : <strong>${r.result.scoreGlobal}/10</strong>${r.result.signalFort ? ' · <span class="badge ROUGE">signal d\'alerte fort</span>' : ""}</div></div>
+      ${resultCard(r)}
+      <div>
+        ${careCard(a, r)}
+        ${interviewSection(a, r)}
+        ${admin && r.resultSentAt ? `<p class="small muted">Résultat envoyé le ${E.fmtDateTime(r.resultSentAt)} (lien sécurisé).</p>` : ""}
+        ${admin ? generalCard(r) : ""}
+      </div></div>`;
+  }
+  /* Blocs de la fiche partagés entre l'Admin Yodan et le psychologue de la campagne (même contenu). */
+  function resultCard(r) {
+    const z = r.result.profil;
+    return `<section class="card"><h3>Résultat</h3><div class="result-head"><span class="big-badge ${z}">${esc(E.ZONE[z].libelle)}</span><div><strong>${esc(E.ZONE[z].risque)}</strong><br>Score global : <strong>${r.result.scoreGlobal}/10</strong>${r.result.signalFort ? ' · <span class="badge ROUGE">signal d\'alerte fort</span>' : ""}</div></div>
         <div class="table-wrap" style="margin-top:.8rem"><table class="rt"><thead><tr><th>Partie</th><th class="num">Score brut</th><th class="num">Sur 100</th><th>Niveau</th></tr></thead><tbody>
         ${E.DIMS.map((d) => { const x = r.result.dims[d.key]; return `<tr>${td("Partie", `${esc(d.label)}${d.source ? ` <span class="muted small">${d.source}</span>` : ""}`)}${td("Score brut", `${x.brut} <span class="muted small">(${x.echelle})</span>`, "num")}${td("Sur 100", Math.round(x.s100), "num")}${td("Niveau", zoneBadge(x.zone, x.zone === "VERT" ? "Bon" : x.zone === "ORANGE" ? "Modéré" : "Préoccupant"))}</tr>`; }).join("")}
         </tbody></table></div>
-        <h3 style="margin-top:1rem">Interprétation</h3>${TX.interpretation[z].paragraphes.map((p) => `<p class="small">${esc(p)}</p>`).join("")}</section>
-      <div>
-        <section class="card section-card"><h3>Prise en charge</h3><p style="margin-top:0"><strong>${esc(E.careLabel(S.db, r, S.now))}</strong>${st.since ? ` · depuis le ${E.fmtDate(st.since)}` : ""}${st.closedAt ? ` · close le ${E.fmtDate(st.closedAt)}` : ""}</p>
+        <h3 style="margin-top:1rem">Interprétation</h3>${TX.interpretation[z].paragraphes.map((p) => `<p class="small">${esc(p)}</p>`).join("")}</section>`;
+  }
+  /** Prise en charge : état, délai, historique des décisions ; boutons seulement pour les rôles qui décident (decisionButtons). */
+  function careCard(a, r) {
+    const c = client(r.clientId), st = E.careState(S.db, r, S.now);
+    const names = (id) => { const x = E.byId(S.db.accounts, id); return x ? `${x.nom} (${E.ROLES[x.role]})` : "—"; };
+    const decLabel = (d) => d.role === "ADMIN_YODAN" ? ' <span class="badge yodan plain">validée par YODAN</span>' : "";
+    return `<section class="card section-card"><h3>Prise en charge</h3><p style="margin-top:0"><strong>${esc(E.careLabel(S.db, r, S.now))}</strong>${st.since ? ` · depuis le ${E.fmtDate(st.since)}` : ""}${st.closedAt ? ` · close le ${E.fmtDate(st.closedAt)}` : ""}</p>
           ${c.type === "M" ? `<p class="small muted">Délai de la région : ${plural(r.delayDays, "jour")}, ${E.deadlineOf(S.db, r, S.now) ? `échéance le ${E.fmtDateTime(E.deadlineOf(S.db, r, S.now))}` : "il démarrera à la validation de l'avis du psychologue"}.</p>` : ""}
           ${r.decisions.length ? `<ul class="timeline">${r.decisions.filter((d) => d.at <= S.now).map((d) => `<li class="${d.revokedAt != null && d.revokedAt <= S.now ? "revoked" : ""}">${E.fmtDateTime(d.at)} · ${esc(names(d.by))} : prise en charge <strong>${d.value ? "Oui" : "Non"}</strong>${decLabel(d)}${d.revokedAt != null && d.revokedAt <= S.now ? ` — annulée le ${E.fmtDate(d.revokedAt)} par ${esc(names(d.revokedBy))}` : ""}</li>`).join("")}</ul>` : ""}
           ${decisionButtons(a, r, st)}
-        </section>
-        ${interviewSection(a, r)}
-        ${admin && r.resultSentAt ? `<p class="small muted">Résultat envoyé le ${E.fmtDateTime(r.resultSentAt)} (lien sécurisé).</p>` : ""}
-        ${admin ? `
-        <section class="card section-card"><h3>Questionnaire général</h3><dl class="kv">
+        </section>`;
+  }
+  function generalCard(r) {
+    const v = E.imc(r.poids, r.taille), cat = E.imcCategorie(v);
+    return `<section class="card section-card"><h3>Questionnaire général</h3><dl class="kv">
           <dt>E-mail</dt><dd>${esc(r.email)}</dd><dt>Genre</dt><dd>${esc(r.genre)}</dd><dt>Tranche d'âge</dt><dd>${esc(r.age)}</dd>
           <dt>Ancienneté entreprise</dt><dd>${esc(r.ancEnt)}</dd><dt>Ancienneté au poste</dt><dd>${esc(r.ancPoste)}</dd>
           <dt>Poids / taille</dt><dd>${r.poids} kg · ${r.taille} cm</dd><dt>IMC</dt><dd>${String(v).replace(".", ",")} kg/m² · ${esc(cat.categorie)}</dd>
           <dt>Antécédents</dt><dd>${r.antecedents.length ? esc(r.antecedents.join(", ")) : "Aucun"}</dd>
-          <dt>Consentement</dt><dd>${E.fmtDateTime(r.consentAt)} · ${esc(r.consentVersion)}${r.consentAvis ? " · transmission de l'avis acceptée" : ""}</dd><dt>Liste de campagne</dt><dd>${r.inviteeId ? "Oui" : "Hors liste"}</dd></dl></section>` : ""}
-      </div></div>`;
+          <dt>Consentement</dt><dd>${E.fmtDateTime(r.consentAt)} · ${esc(r.consentVersion)}${r.consentAvis ? " · transmission de l'avis acceptée" : ""}</dd><dt>Liste de campagne</dt><dd>${r.inviteeId ? "Oui" : "Hors liste"}</dd></dl></section>`;
   }
   function decisionButtons(a, r, st, short = false) {
     if (r.result.profil !== "ORANGE") { return ""; }
@@ -772,7 +784,7 @@
   function viewPsychologues() {
     const list = S.db.accounts.filter((x) => x.role === "PSYCHOLOGUE");
     return `<div class="page-head"><div><p class="eyebrow">Admin Yodan</p><h1>Psychologues</h1></div><button class="btn" type="button" data-act="psy-new">+ Créer un compte psychologue</button></div>
-    <p class="muted small" style="margin-top:-.5rem">Le psychologue rédige le rapport d'entretien et l'avis orienté décision pour les campagnes qui lui sont attribuées. Il voit les participants sous pseudonyme, sans coordonnées.</p>
+    <p class="muted small" style="margin-top:-.5rem">Le psychologue rédige le rapport d'entretien et l'avis orienté décision pour les campagnes qui lui sont attribuées. Il y voit la même liste de participants que l'Admin Yodan (nom, e-mail, téléphone), limitée à ceux qui ont répondu.</p>
     <div class="table-wrap"><table class="rt"><thead><tr><th>Nom</th><th>E-mail</th><th>Statut</th><th class="num">Campagnes</th><th class="num">Rapports en cours</th><th class="num">Avis validés</th><th>Dernière connexion</th><th>Actions</th></tr></thead><tbody>
     ${list.map((p) => { const s = E.psychologueStats(S.db, p.id, S.now); return `<tr class="${p.active ? "" : "row-off"}">${td("Nom", `<strong>${esc(p.nom)}</strong>`)}${td("E-mail", esc(p.email))}
       ${td("Statut", p.active ? (p.mustChange ? '<span class="badge info">Invitation envoyée</span>' : '<span class="badge VERT">Actif</span>') : '<span class="badge off">Désactivé</span>')}
@@ -793,23 +805,20 @@
   /* ================= Espace Psychologue ================= */
   function viewInterviews() {
     const a = me(), f = S.ui.psy;
-    const mine = S.db.campaigns.filter((k) => k.psychologueIds.includes(a.id));
-    const rows = E.psyRows(S.db, a, S.now, f);
-    const all = E.psyRows(S.db, a, S.now);
+    const head = `<div class="page-head"><div><p class="eyebrow">${esc(a.nom)} · Psychologue</p><h1>Mes entretiens</h1></div></div>`;
+    // Liste par campagne, comme l'onglet « Participants » de l'Admin Yodan (l'intitulé Service / Région dépend du client).
+    const mine = S.db.campaigns.filter((k) => k.psychologueIds.includes(a.id)).sort((x, y) => E.day(y.start) - E.day(x.start));
+    if (!mine.length) { return `${head}<div class="banner">Aucune campagne ne vous est attribuée pour le moment.</div>`; }
+    const k = mine.find((x) => x.id === f.campaignId) || mine[0];
+    const all = E.psyRows(S.db, a, S.now, { campaignId: k.id });
     const count = (st) => all.filter((x) => x.state === st).length;
-    return `<div class="page-head"><div><p class="eyebrow">${esc(a.nom)} · Psychologue</p><h1>Mes entretiens</h1></div></div>
-    <div class="tiles"><div class="tile ORANGE"><div class="v">${count("A_FAIRE")}</div><div class="l">Entretiens à faire</div></div><div class="tile"><div class="v">${count("BROUILLON")}</div><div class="l">Rapports en cours</div></div><div class="tile VERT"><div class="v">${count("VALIDE")}</div><div class="l">Avis validés</div></div></div>
+    const todo = (x) => E.psyRows(S.db, a, S.now, { campaignId: x.id, state: "A_FAIRE" }).length;
+    return `${head}
     <div class="filters card">
-      <label class="field"><span>Campagne</span><select data-filter="psy.campaignId"><option value="">Toutes mes campagnes</option>${mine.map((k) => opt(k.id, `${client(k.clientId).nom} · ${k.nom}`, f.campaignId)).join("")}</select></label>
-      <label class="field"><span>Statut du rapport</span><select data-filter="psy.state"><option value="">Tous</option>${Object.entries(E.INTERVIEW).map(([k, l]) => opt(k, l, f.state)).join("")}</select></label>
+      <label class="field"><span>Campagne</span><select data-filter="psy.campaignId">${mine.map((x) => opt(x.id, `${client(x.clientId).nom} · ${x.nom}${todo(x) ? ` (${todo(x)} à faire)` : ""}`, k.id)).join("")}</select></label>
     </div>
-    <p class="count">${plural(rows.length, "participant")}</p>
-    <div class="table-wrap"><table class="rt"><thead><tr><th>Identifiant</th><th>Client · campagne</th><th>Test terminé le</th><th>Résultat du test</th><th>Statut du rapport</th><th>Action</th></tr></thead><tbody>
-    ${rows.length ? rows.slice(0, 150).map((x) => `<tr>${td("Identifiant", `<strong>${esc(x.pseudo)}</strong>`)}${td("Client · campagne", `${esc(client(x.clientId).nom)}<br><span class="small muted">${esc(camp(x.campaignId).nom)}</span>`)}
-      ${td("Test terminé le", E.fmtDate(x.completedAt))}${td("Résultat du test", `${zoneBadge(x.zone)} <span class="small muted">${x.scoreGlobal}/10</span>`)}${td("Statut du rapport", itwBadge(x.state))}
-      ${td("Action", `<button class="btn sm${x.state === "VALIDE" ? " ghost" : ""}" type="button" data-act="nav-itw" data-id="${x.responseId}">${x.state === "VALIDE" ? "Consulter" : x.state === "BROUILLON" ? "Reprendre" : "Ouvrir"}</button>`)}</tr>`).join("")
-      : '<tr class="empty"><td colspan="6">Aucun participant ne correspond aux filtres.</td></tr>'}
-    </tbody></table></div>${rows.length > 150 ? '<p class="count">150 premières lignes affichées (maquette).</p>' : ""}`;
+    <div class="tiles"><div class="tile ORANGE"><div class="v">${count("A_FAIRE")}</div><div class="l">Entretiens à faire</div></div><div class="tile"><div class="v">${count("BROUILLON")}</div><div class="l">Rapports en cours</div></div><div class="tile VERT"><div class="v">${count("VALIDE")}</div><div class="l">Avis validés</div></div></div>
+    ${participantsBlock(k, { psy: true })}`;
   }
 
   function viewInterview() {
@@ -834,13 +843,12 @@
       </div>
       <div class="form-actions"><button class="btn ghost" type="submit" name="intent" value="save">Enregistrer le brouillon</button><button class="btn" type="submit" name="intent" value="validate">Valider l'avis…</button></div></form>`;
     return `${back}
-    <div class="page-head"><div><p class="eyebrow">${esc(c.nom)} · ${esc(k.nom)}</p><h1>Participant ${esc(r.pseudo)}</h1><div class="small muted">Test terminé le ${E.fmtDateTime(r.completedAt)} · ${itwBadge(st)}</div></div></div>
-    <div class="banner small">Vous voyez le participant sous pseudonyme, sans coordonnées${c.type === "M" ? " ; il a accepté la transmission de l'avis à sa mutuelle" : ""}. Les coordonnées pour l'appel sont gérées par Yodan.</div>
+    <div class="page-head"><div><p class="eyebrow">${esc(c.nom)} · ${esc(k.nom)} · ${esc(unitName(c.id, r.unitId))}</p><h1>${esc(`${r.prenom} ${r.nom}`)}</h1><div class="small muted">Identifiant ${esc(r.pseudo)} · test terminé le ${E.fmtDateTime(r.completedAt)} · ${itwBadge(st)}</div></div></div>
+    <section class="card section-card"><h3>Coordonnées pour l'entretien</h3><dl class="kv">
+      <dt>Téléphone</dt><dd><strong class="nowrap">${esc(r.tel)}</strong></dd><dt>E-mail</dt><dd>${esc(r.email)}</dd><dt>${E.UNIT_WORD[c.type].One}</dt><dd>${esc(unitName(c.id, r.unitId))}</dd></dl>
+      ${c.type === "M" ? '<p class="small muted" style="margin-bottom:0">Le participant a accepté la transmission de l\'avis (pas du rapport) aux professionnels de santé de sa mutuelle.</p>' : ""}</section>
     <div class="two-col">
-      <section class="card"><h3>Résultat du test <span class="badge off plain">lecture seule</span></h3><div class="result-head"><span class="big-badge ${z}">${esc(E.ZONE[z].libelle)}</span><div><strong>${esc(E.ZONE[z].risque)}</strong><br>Score global : <strong>${r.result.scoreGlobal}/10</strong>${r.result.signalFort ? ' · <span class="badge ROUGE">signal d\'alerte fort</span>' : ""}</div></div>
-        <div class="table-wrap" style="margin-top:.8rem"><table class="rt"><thead><tr><th>Partie</th><th class="num">Sur 100</th><th>Niveau</th></tr></thead><tbody>
-        ${E.DIMS.map((d) => { const x = r.result.dims[d.key]; return `<tr>${td("Partie", `${esc(d.label)}${d.source ? ` <span class="muted small">${d.source}</span>` : ""}`)}${td("Sur 100", Math.round(x.s100), "num")}${td("Niveau", zoneBadge(x.zone, x.zone === "VERT" ? "Bon" : x.zone === "ORANGE" ? "Modéré" : "Préoccupant"))}</tr>`; }).join("")}
-        </tbody></table></div></section>
+      ${resultCard(r)}
       <div>
         <section class="card section-card"><h3>1. Rapport d'entretien <span class="badge off plain">PDF · reste chez Yodan</span></h3>
           ${V.report ? reportFileLine(r, V.report) : '<p class="small muted" style="margin-top:0">Aucun rapport déposé.</p>'}
@@ -849,6 +857,8 @@
         <section class="card section-card"><h3>2. Avis orienté décision</h3>
           <p class="small muted" style="margin-top:0">Seule cette couche sort de Yodan, en champs fermés. Tant qu'il n'est pas validé, l'avis n'existe pour personne d'autre.</p>
           ${avisForm}</section>
+        ${careCard(a, r)}
+        ${generalCard(r)}
       </div></div>`;
   }
   function readAvisForm(form) {
@@ -1176,6 +1186,7 @@
         if (grp === "dash" && key === "popKey") { S.ui.dash.popValue = ""; }
         if (grp === "val" && key === "clientId") { S.ui.val.campaignId = ""; }
         if (grp === "care" && key === "clientId") { S.ui.care.campaignId = ""; }
+        if (grp === "psy" && key === "campaignId") { S.ui.pf = {}; }
         render(); return;
       }
       if (el.matches("[data-imc]")) {
@@ -1275,7 +1286,7 @@
       if (S.screen === "validation" || S.screen === "detail") { items.push("« +1 jour » (barre du haut) fait courir les délais Mutuelle, qui démarrent à la validation de l'avis : décision appliquée à l'échéance, puis « délai dépassé de X jours » sans décision."); }
       if (S.screen === "validation") { items.push("Pour voir le verrou de séquence : filtre « État : Entretien en attente » (boutons grisés), puis validez l'avis du dossier en vous connectant comme psychologue (sélecteur Rôle / compte)."); }
       if (S.screen === "detail" && me().role !== "ADMIN_YODAN") { items.push("Médecin-conseil et superviseur secondaire voient l'identifiant (P-XXXXX), le rapport du test et l'avis du psychologue ; jamais le nom, les coordonnées ni le rapport d'entretien."); }
-      if (S.screen === "interviews") { items.push("Filtrez sur « Entretien à faire » puis ouvrez un dossier : enregistrez le rapport, remplissez l'avis et validez-le. Revenez ensuite côté médecin-conseil ou Admin Yodan."); }
+      if (S.screen === "interviews") { items.push("Comparez avec l'onglet « Participants » de la même campagne côté Admin Yodan : mêmes lignes et colonnes, sans les « Sans réponse ». Filtrez sur « Entretien à faire » puis ouvrez un dossier : enregistrez le rapport, remplissez l'avis et validez-le. Revenez ensuite côté médecin-conseil ou Admin Yodan."); }
       if (S.screen === "interview") { items.push("Déposez n'importe quel PDF comme rapport (il reste dans votre navigateur, rien n'est envoyé). Essayez un autre format, ou de valider sans rapport ou avec « Oui » sans type ni urgence : refus avec la liste des points à corriger."); }
       if (S.screen === "campaigns" && ["ASSISTANTE_SOCIALE", "VALIDATEUR"].includes(me().role)) { items.push("La campagne « Adhérents région Ouest » a été créée par l'assistante sociale : ses psychologues sont « à attribuer » par l'Admin Yodan (bouton « Psychologues » dans Clients › Mutuelle Beta › Campagnes)."); }
       if (S.screen === "dashboard" || S.screen === "campaign") { items.push("Seuil d'anonymat : comparez l'Admin Yodan et le superviseur principal d'Alpha, ou filtrez sur la direction « Finances »."); }

@@ -194,9 +194,9 @@ table.rt { width: 100%; border-collapse: collapse; font-size: .87rem; background
 .result-head { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
 .big-badge { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.6rem; padding: .3rem 1rem; border-radius: 6px; letter-spacing: .03em; }
 .big-badge.VERT { background: var(--vert-soft); color: #136237; } .big-badge.ORANGE { background: var(--orange-soft); color: var(--orange-ink); } .big-badge.ROUGE { background: var(--rouge-soft); color: #9e1c1c; }
-.kv { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; font-size: .88rem; margin: 0; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem 1rem; font-size: .88rem; margin: 0; }
 .kv dt { color: var(--y-muted); }
-.kv dd { margin: 0; font-weight: 600; }
+.kv dd { margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .9rem; }
 .timeline { list-style: none; margin: 0; padding: 0; font-size: .85rem; }
 .timeline li { padding: .3rem 0 .3rem 1rem; border-left: 2px solid var(--border); position: relative; }

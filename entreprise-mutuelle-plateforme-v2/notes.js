@@ -183,17 +183,21 @@ window.EM_NOTES = {
   interviews: {
     titre: "Mes entretiens (psychologue)",
     choix: [
-      "Uniquement les participants des campagnes attribuées, sous pseudonyme (P-XXXXX), sans nom ni coordonnées.",
-      "Décidé le 24/11/2026 : les psychologues travaillent en coordination interne avec Yodan, qui leur indique comment joindre chaque participant. Aucune coordonnée dans leur espace.",
-      "Filtres : campagne et statut du rapport (à faire, rapport en cours, avis validé). Les dossiers à traiter sont en haut.",
+      "Décidé le 30/11/2026 (remplace la décision du 24/11 « sous pseudonyme, sans coordonnées ») : pour chaque campagne attribuée, le psychologue voit la même liste que l'onglet « Participants » de l'Admin Yodan : nom, e-mail, téléphone, région / service, statut, couleur, entretien, dernière relance, avec les mêmes filtres.",
+      "Différences avec l'Admin Yodan : pas de lignes « Sans réponse » (seulement les personnes qui ont terminé le test) ; l'action ouvre la fiche d'entretien (rapport + avis).",
+      "Sélecteur de campagne en haut, comme l'Admin qui entre dans une campagne. Les compteurs (à faire / en cours / validés) portent sur la campagne choisie et égalent le nombre de lignes.",
+      "Uniquement les campagnes attribuées : un psychologue retiré d'une campagne ou désactivé ne voit plus ses participants.",
     ],
     questions: [
+      "Export tableur et relance par e-mail : réservés à l'Admin Yodan dans la maquette. Le psychologue en a-t-il besoin ?",
+      "Le psychologue voit désormais l'identité et les coordonnées : l'AIPD et l'information des participants (« un psychologue de Yodan vous appellera ») sont-elles à jour ? Assouplissement de la séparation identité / clinique à acter (règle adaptable).",
     ],
   },
   interview: {
     titre: "Fiche d'entretien (psychologue)",
     choix: [
-      "Résultat du test en lecture seule (score global, profil, scores par partie).",
+      "Même contenu que la fiche de l'Admin Yodan (décision du 30/11/2026) : nom, coordonnées pour l'entretien (téléphone, e-mail, région / service), résultat complet avec interprétation, prise en charge et questionnaire général, en lecture seule.",
+      "Pas d'action réservée à l'Admin : ni export PDF, ni envoi du résultat, ni décision, ni clôture de prise en charge.",
       "Deux couches séparées : 1. Rapport d'entretien : PDF rédigé hors de la plateforme puis déposé (PDF uniquement, 10 Mo max., un nouveau dépôt remplace le précédent), jamais transmis ; 2. Avis orienté décision en champs fermés, seule couche qui sort de Yodan.",
       "Avis : date de l'entretien, risque confirmé / nuancé / infirmé, recommandation Oui / Non ; si Oui : type et urgence (grisés sinon) ; commentaire court (300 caractères) avec la consigne « aucun détail de vie privée ».",
       "« Enregistrer le brouillon » : invisible pour les autres rôles. « Valider l'avis » : contrôles (rapport PDF déposé, champs requis, date entre la fin du test et aujourd'hui), confirmation, puis avis verrouillé.",
@@ -232,7 +236,7 @@ window.EM_NOTES = {
     "Une AIPD est nécessaire avant le développement : questionnaire de santé mentale, IMC, antécédents médicaux, décisions de prise en charge, et (v1.5) partage « avis psychologue → mutuelle ».",
     "v1.5 : aucune prise en charge sans avis validé du psychologue (comme le bon de prise en charge CNPS), y compris pour les cas rouges.",
     "Rapport et avis chiffrés en base, rattachés au seul pseudonyme ; chaque lecture ou écriture est journalisée (sans contenu). Nouvelles tables (psychologues, campagne ↔ psychologue, rapports, avis) à signaler au service central de purge.",
-    "Séparation identité / clinique : dans l'application, les réponses et scores ne porteront qu'un pseudonyme (P-XXXXX) ; nom, e-mail et téléphone sont rangés à part.",
+    "Séparation identité / clinique : dans l'application, les réponses et scores ne porteront qu'un pseudonyme (P-XXXXX) ; nom, e-mail et téléphone sont rangés à part. Seul l'affichage les réunit, pour l'Admin Yodan et le psychologue de la campagne (décision du 30/11/2026), avec une trace de chaque consultation.",
     "Durée de conservation : gérée par le service central de purge (nouvelles tables à lui signaler).",
   ],
 };

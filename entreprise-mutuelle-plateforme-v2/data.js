@@ -537,11 +537,18 @@
     return careState(db, r, now);
   }
 
-  /** Liste du psychologue : bilans des campagnes qui lui sont attribuées, sous pseudonyme, sans coordonnées. */
+  /**
+   * Liste du psychologue, toutes campagnes attribuées confondues (décision du 30/11/2026) : mêmes lignes que l'Admin Yodan
+   * (participantRows : nom, e-mail, téléphone…), sans les « Sans réponse ». Dossiers à traiter en premier.
+   */
   function psyRows(db, account, now, f = {}) {
     if (!account || account.role !== "PSYCHOLOGUE" || !account.active) { return []; }
-    return db.responses.filter((r) => r.completedAt <= now && isAssignedPsy(db, account, r) && (!f.campaignId || r.campaignId === f.campaignId) && (!f.state || interviewState(r, now) === f.state))
-      .map((r) => ({ responseId: r.id, pseudo: r.pseudo, clientId: r.clientId, campaignId: r.campaignId, completedAt: r.completedAt, zone: r.result.profil, scoreGlobal: r.result.scoreGlobal, state: interviewState(r, now) }))
+    return db.campaigns.filter((k) => k.psychologueIds.includes(account.id) && (!f.campaignId || k.id === f.campaignId))
+      .flatMap((k) => participantRows(db, account, k.id, now).map((row) => {
+        const r = byId(db.responses, row.responseId);
+        return { ...row, clientId: k.clientId, campaignId: k.id, completedAt: r.completedAt, state: row.entretien };
+      }))
+      .filter((x) => !f.state || x.state === f.state)
       .sort((a, b) => (a.state === "VALIDE") - (b.state === "VALIDE") || a.completedAt - b.completedAt);
   }
 
@@ -918,10 +925,18 @@
   }
   function toCsv(rows) { return rows.map((r) => r.map((v) => { const s = String(v ?? ""); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(";")).join("\r\n"); }
 
-  /* ================= Participants (Admin Yodan) ================= */
+  /* ================= Participants (Admin Yodan ; psychologue de la campagne) ================= */
+  /**
+   * Lignes nominatives d'une campagne. Admin Yodan : toutes. Psychologue actif attribué à la campagne : les mêmes lignes,
+   * sans les « Sans réponse » (décision du 30/11/2026). Tout autre compte : aucune.
+   */
   function participantRows(db, account, campaignId, now) {
-    if (account.role !== "ADMIN_YODAN") { return []; }
     const k = byId(db.campaigns, campaignId);
+    if (!account || !k) { return []; }
+    if (account.role === "PSYCHOLOGUE") {
+      return account.active && k.psychologueIds.includes(account.id) ? participantRows(db, { role: "ADMIN_YODAN" }, campaignId, now).filter((row) => row.responseId) : [];
+    }
+    if (account.role !== "ADMIN_YODAN") { return []; }
     const resp = db.responses.filter((r) => r.campaignId === campaignId && r.completedAt <= now);
     const rows = db.invitees.filter((i) => i.campaignId === campaignId).map((i) => {
       const r = resp.find((x) => x.inviteeId === i.id);
