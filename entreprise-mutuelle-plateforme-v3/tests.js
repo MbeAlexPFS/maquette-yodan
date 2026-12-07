@@ -448,7 +448,8 @@ function runTests() {
     eq(m("care"), ["ADMIN_YODAN"], "à prendre en charge");
     eq(m("clients"), ["ADMIN_YODAN"], "clients");
     eq(m("psychologues"), ["ADMIN_YODAN"], "onglet Psychologues");
-    eq(m("interviews"), ["PSYCHOLOGUE"], "entretiens");
+    eq(m("interviews"), ["ADMIN_YODAN", "PSYCHOLOGUE"], "entretiens (Admin Yodan depuis le 07/12/2026)");
+    eq(m("interview"), ["ADMIN_YODAN", "PSYCHOLOGUE"], "fiche d'entretien");
     eq(m("campaignForm"), ["ADMIN_YODAN", "ASSISTANTE_SOCIALE", "VALIDATEUR"], "création de campagne");
     eq(m("campaigns"), ["ADMIN_YODAN", "ASSISTANTE_SOCIALE", "VALIDATEUR"], "liste des campagnes");
     eq(m("campaign"), ["ADMIN_YODAN"], "détail de campagne (participants nominatifs)");
@@ -522,19 +523,19 @@ function runTests() {
     const vert = db.responses.find((x) => x.result.profil === "VERT");
     throws(() => E.decide(db, acc(db, "ADMIN_YODAN"), vert.id, true, NOW), "décision sur un vert");
   });
-  test("Droits · seul un psychologue attribué et actif rédige l'avis (donc le rapport) ; Admin Yodan, médecin-conseil et autre psychologue refusés", (db) => {
+  test("Droits · rédigent l'avis : le psychologue attribué et actif, et l'Admin Yodan (07/12/2026) ; médecin-conseil et autre psychologue refusés", (db) => {
     const r = db.responses.find((x) => x.clientId === "C1" && E.interviewState(x, NOW) === "A_FAIRE" && E.campaignOf(db, x).psychologueIds.length);
     assert(r, "un entretien à faire");
     const draft = { date: E.isoDate(NOW), ...AVIS_OUI };
     const other = db.accounts.find((a) => a.role === "PSYCHOLOGUE" && a.active && !E.campaignOf(db, r).psychologueIds.includes(a.id));
     if (other) { throws(() => E.saveAvis(db, other, r.id, draft, NOW), "psychologue non attribué"); }
-    throws(() => E.saveAvis(db, acc(db, "ADMIN_YODAN"), r.id, draft, NOW), "l'Admin Yodan ne rédige pas");
+    assert(E.canWriteInterview(db, acc(db, "ADMIN_YODAN"), r), "l'Admin Yodan rédige (onglet Entretiens, 07/12/2026)");
     throws(() => E.saveAvis(db, acc(db, "VALIDATEUR", "C2"), r.id, draft, NOW), "le médecin-conseil ne rédige pas");
     const psy = psyOf(db, r);
     throws(() => E.saveAvis(db, { ...psy, active: false }, r.id, draft, NOW), "psychologue désactivé");
     E.saveAvis(db, psy, r.id, draft, NOW);
     eq(E.interviewState(r, NOW), "BROUILLON", "avis enregistré ⇒ avis en cours");
-    throws(() => E.validateAvis(db, acc(db, "ADMIN_YODAN"), r.id, NOW), "l'Admin Yodan ne valide pas");
+    throws(() => E.validateAvis(db, acc(db, "VALIDATEUR", "C2"), r.id, NOW), "le médecin-conseil ne valide pas");
   });
 
   /* ---------- Psychologues et campagnes ---------- */
@@ -691,7 +692,7 @@ function runTests() {
     eq(E.exportReport(db, admin, r.id, "COMPLET", NOW + H).version, "COMPLET", "Admin Yodan : extraction");
     eq(db.log.length, n + 2, "chaque extraction est tracée");
     throws(() => E.exportReport(db, val, r.id, "COMPLET", NOW + H), "médecin-conseil : pas de rapport");
-    throws(() => E.shareReport(db, admin, r.id, NOW + H), "l'Admin Yodan n'envoie pas au salarié");
+    assert(E.shareReport(db, admin, r.id, NOW + H).share, "l'Admin Yodan (aussi psychologue) envoie au salarié");
     throws(() => E.shareReport(db, val, r.id, NOW + H), "le médecin-conseil n'envoie pas");
   });
   test("Partage · lien 24 h à l'adresse du bilan, e-mail neutre ; nouvel envoi = ancien lien remplacé ; expiré refusé ; chaque ouverture tracée", (db) => {
@@ -829,6 +830,127 @@ function runTests() {
     eq(E.clientErrors(db, { ...draft, unitEffectifs: { G1: "", G2: "0" } }), [], "case vide ou zéro acceptés");
   });
 
+  /* ---------- 07/12/2026 : onglet « Entretiens » de l'Admin Yodan ---------- */
+  const answered = (db, kId, state) => db.responses.find((r) => r.campaignId === kId && r.completedAt <= NOW && (!state || E.interviewState(r, NOW) === state));
+  test("Entretiens Admin · campagnes : toutes pour l'Admin Yodan (filtre client), les siennes pour le psychologue, aucune pour les autres", (db) => {
+    const admin = acc(db, "ADMIN_YODAN"), psy = acc(db, "PSYCHOLOGUE");
+    eq(E.interviewCampaigns(db, admin).length, db.campaigns.length, "Tous = toutes les campagnes");
+    assert(E.interviewCampaigns(db, admin, "C1").every((k) => k.clientId === "C1") && E.interviewCampaigns(db, admin, "C1").length > 0, "filtre client");
+    eq(E.interviewCampaigns(db, psy).map((k) => k.id).sort(), db.campaigns.filter((k) => k.psychologueIds.includes(psy.id)).map((k) => k.id).sort(), "psychologue : campagnes attribuées");
+    ["ASSISTANTE_SOCIALE", "VALIDATEUR", "SUP_PRINCIPAL", "SUP_SECONDAIRE", "ADMIN_MUTUELLE"].forEach((role) => db.accounts.filter((a) => a.role === role).forEach((a) => {
+      eq(E.interviewCampaigns(db, a), [], `${role} : aucune campagne`);
+      eq(E.psyRows(db, a, NOW), [], `${role} : aucune ligne`);
+    }));
+  });
+  test("Entretiens Admin · lignes = répondants seulement ; compteurs = lignes, pour chaque campagne", (db) => {
+    const admin = acc(db, "ADMIN_YODAN");
+    db.campaigns.forEach((k) => {
+      const rows = E.psyRows(db, admin, NOW, { campaignId: k.id });
+      eq(rows.length, db.responses.filter((r) => r.campaignId === k.id && r.completedAt <= NOW).length, `${k.nom} : répondants`);
+      assert(rows.every((x) => x.responseId), `${k.nom} : ligne « Sans réponse »`);
+      eq(Object.keys(E.INTERVIEW).reduce((n, st) => n + E.psyRows(db, admin, NOW, { campaignId: k.id, state: st }).length, 0), rows.length, `${k.nom} : somme des statuts`);
+    });
+    eq(E.psyRows(db, admin, NOW, { clientId: "C3" }).every((x) => x.clientId === "C3"), true, "filtre client sur les lignes");
+  });
+  test("Entretiens Admin · parcours : l'Admin Yodan rédige puis valide ; auteur et validateur = admin ; compteurs et journal suivent", (db) => {
+    const admin = acc(db, "ADMIN_YODAN"), r = answered(db, "K3", "A_FAIRE");
+    assert(r, "jeu de données : un entretien à faire");
+    const before = { todo: E.psyRows(db, admin, NOW, { campaignId: "K3", state: "A_FAIRE" }).length, ok: E.psyRows(db, admin, NOW, { campaignId: "K3", state: "VALIDE" }).length };
+    E.saveAvis(db, admin, r.id, { date: E.isoDate(NOW), ...AVIS_OUI }, NOW);
+    eq([E.interviewState(r, NOW), r.interview.avis.by], ["BROUILLON", admin.id], "brouillon de l'admin");
+    E.validateAvis(db, admin, r.id, NOW + H);
+    eq([E.interviewState(r, NOW + H), r.interview.avis.validatedBy], ["VALIDE", admin.id], "validé par l'admin");
+    eq([E.psyRows(db, admin, NOW + H, { campaignId: "K3", state: "A_FAIRE" }).length, E.psyRows(db, admin, NOW + H, { campaignId: "K3", state: "VALIDE" }).length], [before.todo - 1, before.ok + 1], "compteurs");
+    eq(db.log.slice(-2).map((e) => [e.action, e.target, e.actorId]), [["Avis d'entretien enregistré (brouillon)", r.pseudo, admin.id], ["Avis du psychologue validé (rapport d'entretien généré)", r.pseudo, admin.id]], "journal sans contenu");
+    eq(E.buildReport(db, r).psychologue, admin.nom, "le rapport porte le nom de l'auteur réel");
+  });
+  test("Entretiens Admin · l'admin voit le brouillon du psychologue et en devient l'auteur s'il l'enregistre ; avis validé verrouillé pour lui aussi", (db) => {
+    const admin = acc(db, "ADMIN_YODAN"), r = answered(db, "K3", "A_FAIRE"), psy = psyOf(db, r);
+    E.saveAvis(db, psy, r.id, { date: E.isoDate(NOW), ...AVIS_OUI }, NOW);
+    assert(E.interviewView(db, admin, r, NOW).avis, "brouillon visible par l'admin");
+    eq(E.interviewView(db, acc(db, "VALIDATEUR", "C2"), r, NOW).avis, null, "brouillon invisible des décideurs");
+    E.saveAvis(db, admin, r.id, { ...r.interview.avis }, NOW + H);
+    eq(r.interview.avis.by, admin.id, "nouvel auteur");
+    E.validateAvis(db, admin, r.id, NOW + 2 * H);
+    throws(() => E.saveAvis(db, admin, r.id, { date: E.isoDate(NOW), ...AVIS_OUI }, NOW + 3 * H), "correction après validation");
+    throws(() => E.validateAvis(db, admin, r.id, NOW + 3 * H), "double validation");
+  });
+  test("Entretiens Admin · l'Admin Yodan envoie aussi le rapport au salarié (mêmes actions que le psychologue) ; les autres rôles ne rédigent jamais", (db) => {
+    const admin = acc(db, "ADMIN_YODAN"), r = answered(db, "K3", "A_FAIRE");
+    E.saveAvis(db, admin, r.id, { date: E.isoDate(NOW), ...AVIS_OUI }, NOW);
+    E.validateAvis(db, admin, r.id, NOW + H);
+    throws(() => E.shareReport(db, admin, r.id, NOW + H / 2), "envoi avant validation refusé, aussi pour l'admin");
+    const s1 = E.shareReport(db, admin, r.id, NOW + 2 * H).share;
+    eq([s1.by, s1.to], [admin.id, r.email], "envoyé par l'admin, à l'adresse du bilan");
+    E.shareReport(db, psyOf(db, r), r.id, NOW + 3 * H);
+    eq(E.shareState(s1, NOW + 3 * H), "REMPLACE", "un nouvel envoi du psychologue annule le lien de l'admin");
+    throws(() => E.shareReport(db, acc(db, "VALIDATEUR", "C2"), r.id, NOW + 4 * H), "le médecin-conseil n'envoie pas");
+    const other = answered(db, "K5");
+    db.accounts.filter((a) => !["ADMIN_YODAN", "PSYCHOLOGUE"].includes(a.role)).forEach((a) => {
+      assert(!E.canWriteInterview(db, a, other), `${a.role} rédige`);
+      throws(() => E.saveAvis(db, a, other.id, { date: E.isoDate(NOW), ...AVIS_OUI }, NOW), `${a.role} : brouillon refusé`);
+    });
+    const outsider = db.accounts.find((a) => a.role === "PSYCHOLOGUE" && a.active && !E.campaignOf(db, other).psychologueIds.includes(a.id));
+    if (outsider) { throws(() => E.saveAvis(db, outsider, other.id, { date: E.isoDate(NOW), ...AVIS_OUI }, NOW), "psychologue d'une autre campagne"); }
+    const inactive = { ...acc(db, "ADMIN_YODAN"), active: false };
+    assert(!E.canWriteInterview(db, inactive, other), "admin désactivé");
+  });
+
+  /* ---------- 07/12/2026 : rouvrir / prolonger une campagne ---------- */
+  const TODAY = E.isoDate(NOW);
+  test("Réouverture · l'Admin Yodan rouvre une campagne terminée : En cours, lien de participation rouvert, journal", (db) => {
+    const k = E.byId(db.campaigns, "K4");
+    assert(!E.checkParticipantAccess(db, k, "x@nimportequoi.test", NOW).ok, "fermée avant");
+    const res = E.changeCampaignEnd(db, acc(db, "ADMIN_YODAN"), "K4", "2026-12-31", NOW);
+    eq([res.action, E.campaignStatus(k, NOW)], ["Réouverture de campagne", "EN_COURS"], "rouverte");
+    assert(E.checkParticipantAccess(db, k, "x@nimportequoi.test", NOW).ok, "lien rouvert");
+    const e = db.log[db.log.length - 1];
+    eq([e.action, e.target, e.clientId, e.onBehalf], ["Réouverture de campagne", "Bilan 2025 (fin : 31/10/2025 → 31/12/2026)", "C2", true], "journal");
+  });
+  test("Réouverture · bornes : aujourd'hui accepté (réouverture) ; prolongation = après la fin actuelle", (db) => {
+    E.changeCampaignEnd(db, acc(db, "ADMIN_YODAN"), "K2", TODAY, NOW);
+    eq(E.campaignStatus(E.byId(db.campaigns, "K2"), NOW), "EN_COURS", "rouverte pour la journée");
+    eq(E.minCampaignEnd(E.byId(db.campaigns, "K5"), NOW), "2026-12-19", "prolongation : lendemain de la fin");
+    eq(E.minCampaignEnd(E.byId(db.campaigns, "K1"), NOW), TODAY, "réouverture : aujourd'hui");
+    E.changeCampaignEnd(db, acc(db, "ADMIN_YODAN"), "K5", "2026-12-19", NOW);
+    eq(E.byId(db.campaigns, "K5").end, "2026-12-19", "prolongée d'un jour");
+  });
+  test("Réouverture · assistante sociale, médecin-conseil et superviseur principal avec option : autorisés sur leur organisation", (db) => {
+    eq(E.changeCampaignEnd(db, acc(db, "ASSISTANTE_SOCIALE", "C2"), "K5", "2027-01-10", NOW).action, "Prolongation de campagne", "assistante sociale");
+    E.changeCampaignEnd(db, acc(db, "VALIDATEUR", "C2"), "K4", "2026-12-15", NOW);
+    E.changeCampaignEnd(db, acc(db, "SUP_PRINCIPAL", "C1"), "K2", "2026-12-15", NOW);
+    eq(["K4", "K2"].map((id) => E.byId(db.campaigns, id).end), ["2026-12-15", "2026-12-15"], "fins modifiées");
+    assert(!db.log.slice(-2).some((e) => e.onBehalf), "comptes client : pas « pour le compte du client »");
+  });
+  test("Réouverture · refus : date passée, non valide, vide, ou ≤ fin actuelle d'une campagne en cours", (db) => {
+    const admin = acc(db, "ADMIN_YODAN");
+    throws(() => E.changeCampaignEnd(db, admin, "K4", E.isoDate(NOW - D), NOW), "date passée");
+    throws(() => E.changeCampaignEnd(db, admin, "K4", "31/12/2026", NOW), "format");
+    throws(() => E.changeCampaignEnd(db, admin, "K4", "", NOW), "vide");
+    throws(() => E.changeCampaignEnd(db, admin, "K5", "2026-12-18", NOW), "égale à la fin");
+    throws(() => E.changeCampaignEnd(db, admin, "K5", "2026-12-01", NOW), "raccourcissement");
+  });
+  test("Réouverture · refus : campagne à venir, client désactivé, autre organisation, rôle sans onglet Campagnes", (db) => {
+    throws(() => E.changeCampaignEnd(db, acc(db, "ADMIN_YODAN"), "K7", "2027-03-01", NOW), "à venir");
+    throws(() => E.changeCampaignEnd(db, acc(db, "ADMIN_YODAN"), "K9", "2026-12-31", NOW), "client désactivé");
+    throws(() => E.changeCampaignEnd(db, acc(db, "ASSISTANTE_SOCIALE", "C2"), "K1", "2026-12-31", NOW), "autre organisation");
+    throws(() => E.changeCampaignEnd(db, acc(db, "SUP_PRINCIPAL", "C1"), "K4", "2026-12-31", NOW), "superviseur, autre organisation");
+    ["SUP_PRINCIPAL", "ADMIN_MUTUELLE", "SUP_SECONDAIRE"].forEach((role) => throws(() => E.changeCampaignEnd(db, acc(db, role, "C2"), "K4", "2026-12-31", NOW), `${role} (C2)`));
+    throws(() => E.changeCampaignEnd(db, acc(db, "PSYCHOLOGUE"), "K4", "2026-12-31", NOW), "psychologue");
+  });
+  test("Réouverture · un refus ne change ni la date ni le journal ; bouton affiché selon statut, client et compte", (db) => {
+    const before = [E.byId(db.campaigns, "K4").end, db.log.length];
+    try { E.changeCampaignEnd(db, acc(db, "ASSISTANTE_SOCIALE", "C2"), "K1", "2026-12-31", NOW); } catch (e) { /* attendu */ }
+    try { E.changeCampaignEnd(db, acc(db, "ADMIN_YODAN"), "K4", "2020-01-01", NOW); } catch (e) { /* attendu */ }
+    eq([E.byId(db.campaigns, "K4").end, db.log.length], before, "état inchangé");
+    const admin = acc(db, "ADMIN_YODAN"), k = (id) => E.byId(db.campaigns, id);
+    eq(["K1", "K3", "K7", "K9"].map((id) => E.campaignEndAction(db, admin, k(id), NOW)), ["Rouvrir", "Prolonger", null, null], "admin");
+    eq(E.campaignEndAction(db, acc(db, "ASSISTANTE_SOCIALE", "C2"), k("K4"), NOW), "Rouvrir", "assistante sociale, sa mutuelle");
+    eq(E.campaignEndAction(db, acc(db, "ASSISTANTE_SOCIALE", "C2"), k("K1"), NOW), null, "assistante sociale, autre client");
+    eq(E.campaignEndAction(db, acc(db, "SUP_PRINCIPAL", "C2"), k("K4"), NOW), null, "superviseur sans option");
+    eq(E.campaignEndAction(db, admin, k("K3"), E.day("2026-12-12")), "Rouvrir", "K3 le lendemain de sa fin");
+  });
+
   /* ---------- Interface ---------- */
   test("Interface · chaque compte actif ouvre son espace sans erreur et sans débordement horizontal en mobile ; fiche d'entretien et validation aussi", () => {
     const A = window.APP, S = A.S;
@@ -845,7 +967,13 @@ function runTests() {
       S.db.accounts.filter((a) => a.active && !a.mustChange && (!a.clientId || E.byId(S.db.clients, a.clientId).active)).forEach((a) => {
         A.loginAs(a.id); check(a.email);
         if (a.role === "PSYCHOLOGUE") { const row = E.psyRows(S.db, a, S.now)[0]; if (row) { A.go("interview", { responseId: row.responseId }); check(`${a.email} / fiche d'entretien`); } }
-        if (a.role === "ADMIN_YODAN") { A.go("psychologues"); check("onglet Psychologues"); }
+        if (a.role === "ADMIN_YODAN") {
+          A.go("psychologues"); check("onglet Psychologues");
+          A.go("interviews"); check("onglet Entretiens (Admin Yodan)");
+          const row = E.psyRows(S.db, a, S.now)[0]; if (row) { A.go("interview", { responseId: row.responseId }); check("fiche d'entretien (Admin Yodan)"); }
+          A.go("campaigns", { clientId: "C2" }); check("campagnes avec « Rouvrir » / « Prolonger »");
+        }
+        if (a.role === "ASSISTANTE_SOCIALE") { A.go("campaigns"); check(`${a.email} / campagnes`); }
       });
     } finally {
       stage.classList.toggle("is-mobile", wasMobile);

@@ -378,7 +378,7 @@
   }
   /* ================= Droits par rôle ================= */
   const SCREENS = {
-    ADMIN_YODAN: ["clients", "clientForm", "accounts", "campaigns", "campaignForm", "campaign", "participants", "detail", "validation", "care", "history", "psychologues"],
+    ADMIN_YODAN: ["clients", "clientForm", "accounts", "campaigns", "campaignForm", "campaign", "participants", "detail", "validation", "care", "history", "psychologues", "interviews", "interview"],
     PSYCHOLOGUE: ["interviews", "interview"],
     SUP_PRINCIPAL: ["dashboard"],
     ADMIN_MUTUELLE: ["accounts", "delais", "history"],
@@ -399,6 +399,15 @@
   /** Le psychologue est attribué à la campagne de ce bilan (et son compte est actif). */
   function isAssignedPsy(db, account, r) {
     return !!account && account.active && account.role === "PSYCHOLOGUE" && campaignOf(db, r).psychologueIds.includes(account.id);
+  }
+
+  /**
+   * Actions du psychologue (07/12/2026) : psychologue attribué à la campagne OU Admin Yodan actif, qui est aussi psychologue
+   * (onglet « Entretiens ») : rédaction, validation, rapport et envoi au salarié.
+   * L'auteur réel est enregistré (avis.by, validatedBy) et chaque action est tracée.
+   */
+  function canWriteInterview(db, account, r) {
+    return isAssignedPsy(db, account, r) || (!!account && account.active && account.role === "ADMIN_YODAN");
   }
 
   /**
@@ -429,7 +438,7 @@
     const draft = r.interview.avis && r.interview.avis.savedAt <= now ? r.interview.avis : null;
     const shares = (r.interview.shares || []).filter((s) => s.at <= now);
     if (account.role === "PSYCHOLOGUE") { return isAssignedPsy(db, account, r) ? { avis: draft, canSeeReport: true, shares } : none; }
-    if (account.role === "ADMIN_YODAN") { return { avis: va != null ? draft : null, canSeeReport: true, shares }; }
+    if (account.role === "ADMIN_YODAN") { return { avis: draft, canSeeReport: true, shares }; } // brouillon compris : l'admin peut rédiger (07/12/2026)
     if (["VALIDATEUR", "SUP_SECONDAIRE"].includes(account.role) && account.clientId === r.clientId && account.units.includes(r.unitId) && r.result.profil === "ORANGE") {
       return { avis: va != null ? decisionAvis(draft) : null, canSeeReport: false, shares: [] };
     }
@@ -538,7 +547,7 @@
 
   function checkPsy(db, account, r) {
     if (!r) { fail("Dossier introuvable."); }
-    if (!isAssignedPsy(db, account, r)) { fail("Seul un psychologue attribué à la campagne peut rédiger cet avis."); }
+    if (!canWriteInterview(db, account, r)) { fail("Seul un psychologue attribué à la campagne ou l'Admin Yodan peut rédiger cet avis."); }
   }
   /**
    * Erreurs bloquantes pour valider (« Envoyer le rapport ») : III. avis du psychologue (concordance, synthèse, orientation)
@@ -631,13 +640,15 @@
   }
   const SHARE_STATE = { ACTIF: "Lien actif", EXPIRE: "Lien expiré", REMPLACE: "Remplacé par un nouvel envoi" };
   /**
-   * « Envoyer à un tiers » = au salarié concerné (décision du 04/12/2026), à l'adresse de son bilan, jamais à une autre.
+   * « Envoyer au participant » = au salarié concerné (décision du 04/12/2026), à l'adresse de son bilan, jamais à une autre.
    * E-mail neutre (aucune donnée de santé) avec un lien valable 24 h ; le salarié confirme son identité par un code envoyé
    * à la même adresse à l'ouverture. Un nouvel envoi annule le lien précédent. Toujours la version « SALARIE ».
    */
   function shareReport(db, account, responseId, now) {
     const r = byId(db.responses, responseId);
-    checkPsy(db, account, r);
+    if (!r) { fail("Dossier introuvable."); }
+    // 07/12/2026 : l'Admin Yodan est aussi psychologue ; il a les mêmes actions que le psychologue de la campagne, envoi au salarié compris.
+    if (!canWriteInterview(db, account, r)) { fail("Seul un psychologue attribué à la campagne ou l'Admin Yodan envoie le rapport au salarié."); }
     if (avisValidatedAt(r, now) == null) { fail("Validez d'abord l'avis (« Envoyer le rapport ») : le rapport n'existe pas encore."); }
     r.interview.shares = r.interview.shares || [];
     r.interview.shares.forEach((s) => { if (shareState(s, now) === "ACTIF") { s.revokedAt = now; } });
@@ -665,14 +676,62 @@
    * (participantRows : nom, e-mail, téléphone…), sans les « Sans réponse ». Dossiers à traiter en premier.
    */
   function psyRows(db, account, now, f = {}) {
-    if (!account || account.role !== "PSYCHOLOGUE" || !account.active) { return []; }
-    return db.campaigns.filter((k) => k.psychologueIds.includes(account.id) && (!f.campaignId || k.id === f.campaignId))
-      .flatMap((k) => participantRows(db, account, k.id, now).map((row) => {
+    return interviewCampaigns(db, account, f.clientId).filter((k) => !f.campaignId || k.id === f.campaignId)
+      .flatMap((k) => participantRows(db, account, k.id, now).filter((row) => row.responseId).map((row) => {
         const r = byId(db.responses, row.responseId);
         return { ...row, clientId: k.clientId, campaignId: k.id, completedAt: r.completedAt, state: row.entretien };
       }))
       .filter((x) => (!f.state || x.state === f.state) && (!f.unitId || x.unitId === f.unitId))
       .sort((a, b) => (a.state === "VALIDE") - (b.state === "VALIDE") || a.completedAt - b.completedAt);
+  }
+
+  /**
+   * Campagnes de l'écran « Entretiens » : celles attribuées au psychologue ; toutes pour l'Admin Yodan (07/12/2026),
+   * filtrées par client. Plus récentes d'abord. Tout autre compte : aucune.
+   */
+  function interviewCampaigns(db, account, clientId = "") {
+    if (!account || !account.active) { return []; }
+    const keep = account.role === "PSYCHOLOGUE" ? (k) => k.psychologueIds.includes(account.id)
+      : account.role === "ADMIN_YODAN" ? (k) => !clientId || k.clientId === clientId : null;
+    return keep ? db.campaigns.filter(keep).sort((a, b) => day(b.start) - day(a.start)) : [];
+  }
+
+  /* ================= Réouverture / prolongation de campagne (07/12/2026) ================= */
+  /** Peut changer la date de fin : comptes qui ont l'onglet Campagnes, sur leur organisation (Admin Yodan : tous les clients). */
+  function canChangeCampaignEnd(db, account, k) {
+    return !!account && account.active && canAccess(account, "campaigns", db) && (account.role === "ADMIN_YODAN" || account.clientId === k.clientId);
+  }
+  /** Bouton proposé : « Rouvrir » (terminée), « Prolonger » (en cours), rien sinon (à venir, client désactivé, pas le droit). */
+  function campaignEndAction(db, account, k, now) {
+    if (!clientOf(db, k).active || !canChangeCampaignEnd(db, account, k)) { return null; }
+    const s = campaignStatus(k, now);
+    return s === "TERMINEE" ? "Rouvrir" : s === "EN_COURS" ? "Prolonger" : null;
+  }
+  /** Date minimale du champ : aujourd'hui (réouverture) ou le lendemain de la fin actuelle (prolongation). */
+  function minCampaignEnd(k, now) { return campaignStatus(k, now) === "EN_COURS" ? isoDate(day(k.end) + D) : isoDate(now); }
+  /**
+   * Nouvelle date de fin. Seul `end` change : statut, lien / QR code et relance suivent d'eux-mêmes. Aucun e-mail envoyé.
+   * Journal : nom de la campagne et dates (avant → après), jamais de donnée de santé.
+   */
+  function changeCampaignEnd(db, account, campaignId, newEnd, now) {
+    const k = byId(db.campaigns, campaignId);
+    if (!k) { fail("Campagne introuvable."); }
+    if (!canChangeCampaignEnd(db, account, k)) {
+      fail(account && account.role === "SUP_PRINCIPAL" && account.clientId === k.clientId
+        ? "La gestion des campagnes n'est pas activée pour votre organisation (option réglée par Yodan)."
+        : "Vous gérez les campagnes de votre organisation uniquement.");
+    }
+    if (!clientOf(db, k).active) { fail("Client désactivé : activez-le avant de rouvrir une campagne."); }
+    const status = campaignStatus(k, now);
+    if (status === "A_VENIR") { fail("Cette campagne n'a pas encore commencé : sa date de fin ne se modifie pas ici."); }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newEnd || "") || Number.isNaN(day(newEnd))) { fail("Choisissez une nouvelle date de fin valide."); }
+    if (newEnd < isoDate(now)) { fail("La nouvelle date de fin ne peut pas être dans le passé."); }
+    if (status === "EN_COURS" && newEnd <= k.end) { fail(`Pour prolonger, choisissez une date après la fin actuelle (${fmtDate(day(k.end))}).`); }
+    const from = k.end;
+    k.end = newEnd;
+    const action = status === "TERMINEE" ? "Réouverture de campagne" : "Prolongation de campagne";
+    addLog(db, { at: now, actorId: account.id, clientId: k.clientId, onBehalf: account.role === "ADMIN_YODAN", action, target: `${k.nom} (fin : ${fmtDate(day(from))} → ${fmtDate(day(newEnd))})` });
+    return { action, from, to: newEnd };
   }
 
   /* ---------- Psychologues (comptes Yodan, onglet Admin) ---------- */
@@ -1366,7 +1425,8 @@
     scoreBspa, imc, imcCategorie, imcMessage, imcGroupe, theme, contrast,
     day, days, fmtDate, fmtDateTime, isoDate, domainOf, isEmail, isPhone, byId, clientOf, campaignOf, unitOf,
     campaignStatus, effectifAt, deadlineOf, effectiveDecision, yodanDecision, careState, careLabel, waitLabel, avisValidatedAt, interviewState,
-    canAccess, canSeeResponse, isAssignedPsy, interviewView, validationQueue, addLog, historyFor,
+    canAccess, canSeeResponse, isAssignedPsy, canWriteInterview, interviewCampaigns, interviewView,
+    canChangeCampaignEnd, campaignEndAction, minCampaignEnd, changeCampaignEnd, validationQueue, addLog, historyFor,
     decide, revoke, closeCare, remind, coverage, accountErrors, saveAccount, setAccountActive, resendPassword, setDelay,
     saveAvis, validateAvis, avisErrors, psyRows, psychologueErrors, createPsychologue, psychologueStats, setCampaignPsychologues,
     clientErrors, checkParticipantAccess, profileErrors, submitResponse, parseInviteeList, createCampaign, campaignLink, newPseudo,

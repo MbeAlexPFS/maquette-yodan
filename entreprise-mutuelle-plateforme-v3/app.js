@@ -61,7 +61,7 @@
   /* ---------- Navigation ---------- */
   const HOME = { ADMIN_YODAN: "clients", PSYCHOLOGUE: "interviews", SUP_PRINCIPAL: "dashboard", SUP_SECONDAIRE: "dashboard", ADMIN_MUTUELLE: "accounts", ASSISTANTE_SOCIALE: "campaigns", VALIDATEUR: "validation" };
   const NAV = {
-    ADMIN_YODAN: [["clients", "Clients"], ["psychologues", "Psychologues"], ["validation", "Validation"], ["care", "À prendre en charge"], ["history", "Historique"]],
+    ADMIN_YODAN: [["clients", "Clients"], ["psychologues", "Psychologues"], ["interviews", "Entretiens"], ["validation", "Validation"], ["care", "À prendre en charge"], ["history", "Historique"]],
     PSYCHOLOGUE: [["interviews", "Mes entretiens"]],
     SUP_PRINCIPAL: [["dashboard", "Tableau de bord"]],
     SUP_SECONDAIRE: [["dashboard", "Tableau de bord"], ["validation", "Décisions"]],
@@ -566,8 +566,24 @@
     ${rows.length ? rows.map((k) => `<tr>${td("Campagne", `<strong>${esc(k.nom)}</strong>`)}${td("Cible", targetLabel(k))}${td("Test", k.test)}${td("Période", `${E.fmtDate(E.day(k.start))} → ${E.fmtDate(E.day(k.end))}`)}${td("Statut", statusBadge(E.campaignStatus(k, S.now)))}
       ${td("Psychologues", psyCell(k))}
       ${td("Personnes sélectionnées", S.db.invitees.filter((i) => i.campaignId === k.id).length, "num")}${td("Bilans", S.db.responses.filter((r) => r.campaignId === k.id && r.completedAt <= S.now).length, "num")}
-      ${td("Actions", `<div class="actions">${admin ? `<button class="btn sm" type="button" data-act="nav" data-screen="campaign" data-campaign="${k.id}">Entrer</button><button class="btn sm ghost" type="button" data-act="psy-assign" data-id="${k.id}">Psychologues</button>` : ""}<button class="btn sm ghost" type="button" data-act="qr" data-id="${k.id}">Voir le QR code</button></div>`)}</tr>`).join("") : `<tr class="empty"><td colspan="9">Aucune campagne.</td></tr>`}
+      ${td("Actions", `<div class="actions">${admin ? `<button class="btn sm" type="button" data-act="nav" data-screen="campaign" data-campaign="${k.id}">Entrer</button><button class="btn sm ghost" type="button" data-act="psy-assign" data-id="${k.id}">Psychologues</button>` : ""}<button class="btn sm ghost" type="button" data-act="qr" data-id="${k.id}">Voir le QR code</button>${endButton(k)}</div>`)}</tr>`).join("") : `<tr class="empty"><td colspan="9">Aucune campagne.</td></tr>`}
     </tbody></table></div>`;
+  }
+  /** « Rouvrir » (terminée) ou « Prolonger » (en cours) : nouvelle date de fin (07/12/2026). */
+  function endButton(k, cls = "btn sm") {
+    const act = E.campaignEndAction(S.db, me(), k, S.now);
+    return act ? `<button class="${cls}${act === "Rouvrir" ? "" : " ghost"}" type="button" data-act="campaign-end" data-id="${k.id}">${act}</button>` : "";
+  }
+  function campaignEndModal(k, error = "", value = "") {
+    const st = E.campaignStatus(k, S.now), reopen = st === "TERMINEE", min = E.minCampaignEnd(k, S.now);
+    return `<h2>${reopen ? "Rouvrir la campagne" : "Prolonger la campagne"}</h2>
+    <dl class="kv"><dt>Campagne</dt><dd>${esc(k.nom)}</dd><dt>Période actuelle</dt><dd>${E.fmtDate(E.day(k.start))} → ${E.fmtDate(E.day(k.end))}</dd><dt>Statut</dt><dd>${statusBadge(st)}</dd></dl>
+    ${error ? `<div class="banner err" role="alert" style="margin-top:1rem">${esc(error)}</div>` : ""}
+    <form data-form="campaign-end" data-id="${k.id}" novalidate>
+      <label class="field" style="margin-top:1rem"><span>Nouvelle date de fin <span class="req">*</span></span><input type="date" name="end" min="${min}" value="${esc(value)}" required>
+        <span class="hint">${reopen ? "La campagne redevient « En cours » dès aujourd'hui : le lien et le QR code fonctionnent à nouveau." : `La campagne reste ouverte jusqu'à la nouvelle date (au plus tôt le ${E.fmtDate(E.day(min))}).`} Aucun e-mail n'est envoyé automatiquement${me().role === "ADMIN_YODAN" ? " ; la relance reste possible depuis l'onglet Participants" : ""}.</span></label>
+      <div class="form-actions"><button type="button" class="btn ghost" data-act="modal-close">Annuler</button><button class="btn" type="submit">${reopen ? "Rouvrir" : "Prolonger"}</button></div>
+    </form>`;
   }
   function sampleList(c, unitIds = []) {
     const dom = c.emailPro ? E.domainOf(c.emailPro) : "mail.exemple.test";
@@ -642,7 +658,7 @@
     return `<div class="crumbs"><button type="button" data-act="nav" data-screen="clients">Clients</button> › <button type="button" data-act="nav" data-screen="campaigns" data-client="${c.id}">${esc(c.nom)}</button> ›</div>
     <div class="page-head"><div><p class="eyebrow">${esc(c.nom)} · ${k.test}</p><h1>${esc(k.nom)}</h1><div class="small">${statusBadge(E.campaignStatus(k, S.now))} ${E.fmtDate(E.day(k.start))} → ${E.fmtDate(E.day(k.end))} · cible : ${targetLabel(k)}</div>
       <div class="small" style="margin-top:.3rem">Psychologues : ${k.psychologueIds.length ? esc(k.psychologueIds.map((id) => E.byId(S.db.accounts, id).nom).join(", ")) : '<span class="badge ORANGE">à attribuer</span>'}</div></div>
-      <div class="actions"><button class="btn ghost" type="button" data-act="psy-assign" data-id="${k.id}">Psychologues</button><button class="btn ghost" type="button" data-act="qr" data-id="${k.id}">Lien et QR code</button></div></div>
+      <div class="actions">${endButton(k, "btn")}<button class="btn ghost" type="button" data-act="psy-assign" data-id="${k.id}">Psychologues</button><button class="btn ghost" type="button" data-act="qr" data-id="${k.id}">Lien et QR code</button></div></div>
     <div class="tabs" role="tablist"><button type="button" role="tab" aria-selected="${tab === "dash"}" data-act="tab" data-tab="dash">Tableau de bord</button><button type="button" role="tab" aria-selected="${tab === "parts"}" data-act="tab" data-tab="parts">Participants</button></div>
     ${tab === "dash" ? dashboardBlock(me(), { ...S.ui.dash, clientId: c.id }) : participantsBlock(k)}`;
   }
@@ -722,7 +738,9 @@
   /** Liste des participants d'une campagne. `psy` : vue du psychologue (mêmes colonnes, sans « Sans réponse », ni export, ni relance). */
   function participantsBlock(k, { psy = false } = {}) {
     const f = S.ui.pf, c = client(k.clientId);
-    const all = E.participantRows(S.db, me(), k.id, S.now);
+    const all = E.participantRows(S.db, me(), k.id, S.now).filter((r) => !psy || r.responseId);
+    const author = psy && me().role === "ADMIN_YODAN"; // colonne « Rédigé par » (onglet Entretiens de l'Admin Yodan)
+    const authorOf = (r) => { const av = E.byId(S.db.responses, r.responseId).interview.avis; const x = av && av.savedAt <= S.now ? E.byId(S.db.accounts, av.by) : null; return x ? `${esc(x.nom)}<br><span class="small muted">${esc(E.ROLES[x.role])}</span>` : "—"; };
     const q = (s) => String(s || "").toLowerCase();
     const rows = all.filter((r) => (!f.nom || q(r.nom).includes(q(f.nom))) && (!f.email || q(r.email).includes(q(f.email))) && (!f.tel || r.tel.replace(/\s/g, "").includes(String(f.tel).replace(/\s/g, "")))
       && (!f.statut || r.statut === f.statut) && (!f.zone || r.zone === f.zone) && (!f.entretien || r.entretien === f.entretien) && (!f.unitId || r.unitId === f.unitId));
@@ -739,14 +757,15 @@
       ${psy ? "" : `<div class="grow"><button class="btn ghost" type="button" data-act="parts-export" data-id="${k.id}">Exporter (tableur)</button></div>`}
     </div>
     <p class="count">${rows.length} sur ${plural(all.length, "participant")}${psy ? ` ayant répondu` : ""}</p>
-    <div class="table-wrap"><table class="rt"><thead><tr><th>Nom</th><th>E-mail</th><th>Téléphone</th><th>${E.UNIT_WORD[c.type].One}</th><th>Statut</th><th>Couleur</th><th>Entretien</th><th>Dernière relance</th><th>Actions</th></tr></thead><tbody>
+    <div class="table-wrap"><table class="rt"><thead><tr><th>Nom</th><th>E-mail</th><th>Téléphone</th><th>${E.UNIT_WORD[c.type].One}</th><th>Statut</th><th>Couleur</th><th>Entretien</th>${author ? "<th>Rédigé par</th>" : ""}<th>Dernière relance</th><th>Actions</th></tr></thead><tbody>
     ${rows.length ? rows.slice(0, 150).map((r) => `<tr>${td("Nom", `${esc(r.nom)}${r.horsListe ? ' <span class="badge plain info">hors liste</span>' : ""}`)}${td("E-mail", esc(r.email))}${td("Téléphone", `<span class="nowrap">${esc(r.tel)}</span>`)}${td(E.UNIT_WORD[c.type].One, esc(unitName(c.id, r.unitId)))}
       ${td("Statut", r.zone ? `${esc(r.statut)} <span class="muted small">· score ${r.scoreGlobal}/10</span>` : '<span class="muted">Sans réponse</span>')}
       ${td("Couleur", r.zone ? zoneBadge(r.zone, E.ZONE[r.zone].couleur) : "—")}
       ${td("Entretien", r.entretien ? itwBadge(r.entretien) : "—")}
+      ${author ? td("Rédigé par", authorOf(r)) : ""}
       ${td("Dernière relance", r.lastReminder ? E.fmtDate(r.lastReminder) : "—")}
       ${td("Actions", `<div class="actions">${psy ? `<button class="btn sm${r.entretien === "VALIDE" ? " ghost" : ""}" type="button" data-act="nav-itw" data-id="${r.responseId}">${r.entretien === "VALIDE" ? "Consulter" : r.entretien === "BROUILLON" ? "Reprendre" : "Ouvrir"}</button>` : r.responseId ? `<button class="btn sm ghost" type="button" data-act="detail" data-id="${r.responseId}" data-from="campaign">Voir le détail</button>` : `<button class="btn sm ghost" type="button" data-act="remind" data-id="${r.inviteeId}">Relancer par e-mail</button>`}</div>`)}</tr>`).join("")
-      : '<tr class="empty"><td colspan="9">Aucun participant ne correspond aux filtres.</td></tr>'}
+      : `<tr class="empty"><td colspan="${author ? 10 : 9}">Aucun participant ne correspond aux filtres.</td></tr>`}
     </tbody></table></div>${rows.length > 150 ? '<p class="count">150 premières lignes affichées (maquette).</p>' : ""}`;
   }
 
@@ -829,7 +848,7 @@
     const report = V.canSeeReport
       ? `<h4 style="margin:.8rem 0 .3rem">Rapport d'entretien <span class="badge off plain">reste chez Yodan</span></h4>${st === "VALIDE"
         ? `<div class="actions"><button type="button" class="btn sm ghost" data-act="report-preview" data-id="${r.id}" data-version="COMPLET">Voir le rapport</button><button type="button" class="btn sm ghost" data-act="report-export" data-id="${r.id}" data-version="COMPLET">Extraire (PDF)</button></div>${sharesList(V.shares)}`
-        : '<p class="small muted">Généré quand le psychologue envoie son rapport.</p>'}`
+        : `<p class="small muted">Généré quand le psychologue envoie son rapport.</p>${a.role === "ADMIN_YODAN" ? `<button type="button" class="btn sm ghost" data-act="nav-itw" data-id="${r.id}">${st === "BROUILLON" ? "Reprendre l'avis" : "Rédiger l'avis"} (onglet Entretiens)</button>` : ""}`}`
       : '<p class="small muted" style="margin-bottom:0">Le rapport d\'entretien (synthèse et orientation du psychologue) reste chez Yodan : il n\'est pas visible ici.</p>';
     return `<section class="card section-card"><h3>Entretien psychologue</h3>${status}${avis}${report}</section>`;
   }
@@ -921,26 +940,30 @@
 
   /* ================= Espace Psychologue ================= */
   function viewInterviews() {
-    const a = me(), f = S.ui.psy;
-    const head = `<div class="page-head"><div><p class="eyebrow">${esc(a.nom)} · Psychologue</p><h1>Mes entretiens</h1></div></div>`;
+    const a = me(), f = S.ui.psy, admin = a.role === "ADMIN_YODAN";
+    const head = `<div class="page-head"><div><p class="eyebrow">${esc(a.nom)} · ${esc(E.ROLES[a.role])}</p><h1>${admin ? "Entretiens" : "Mes entretiens"}</h1></div></div>`
+      + (admin ? '<p class="muted small" style="margin-top:-.5rem">L\'Admin Yodan est aussi psychologue : même écran et mêmes actions, pour toutes les campagnes. Choisissez un client puis une campagne ; votre nom est enregistré comme auteur.</p>' : "");
     // Liste par campagne, comme l'onglet « Participants » de l'Admin Yodan (l'intitulé Service / Région dépend du client).
-    const mine = S.db.campaigns.filter((k) => k.psychologueIds.includes(a.id)).sort((x, y) => E.day(y.start) - E.day(x.start));
-    if (!mine.length) { return `${head}<div class="banner">Aucune campagne ne vous est attribuée pour le moment.</div>`; }
-    const k = mine.find((x) => x.id === f.campaignId) || mine[0];
+    const mine = E.interviewCampaigns(S.db, a, admin ? f.clientId || "" : "");
+    const todo = (x) => E.psyRows(S.db, a, S.now, { campaignId: x.id, state: "A_FAIRE" }).length;
+    const clientSel = admin ? `<label class="field"><span>Client</span><select data-filter="psy.clientId"><option value="">Tous</option>${S.db.clients.filter((c) => c.active).sort((x, y) => x.nom.localeCompare(y.nom)).map((c) => opt(c.id, c.nom, f.clientId)).join("")}</select></label>` : "";
+    if (!mine.length) { return `${head}${admin ? `<div class="filters card">${clientSel}</div>` : ""}<div class="banner">${admin ? "Aucune campagne pour ce client." : "Aucune campagne ne vous est attribuée pour le moment."}</div>`; }
+    // Admin : par défaut, la première campagne avec des entretiens à faire (sinon la plus récente).
+    const k = mine.find((x) => x.id === f.campaignId) || (admin && mine.find((x) => todo(x) > 0)) || mine[0];
     const all = E.psyRows(S.db, a, S.now, { campaignId: k.id, unitId: S.ui.pf.unitId || "" });
     const count = (st) => all.filter((x) => x.state === st).length;
-    const todo = (x) => E.psyRows(S.db, a, S.now, { campaignId: x.id, state: "A_FAIRE" }).length;
     return `${head}
-    <div class="filters card">
-      <label class="field"><span>Campagne</span><select data-filter="psy.campaignId">${mine.map((x) => opt(x.id, `${client(x.clientId).nom} · ${x.nom}${todo(x) ? ` (${todo(x)} à faire)` : ""}`, k.id)).join("")}</select></label>
+    <div class="filters card">${clientSel}
+      <label class="field" style="max-width:440px;flex-basis:300px"><span>Campagne</span><select data-filter="psy.campaignId">${mine.map((x) => opt(x.id, `${admin && f.clientId ? "" : client(x.clientId).nom + " · "}${x.nom}${todo(x) ? ` (${todo(x)} à faire)` : ""}`, k.id)).join("")}</select></label>
     </div>
+    ${admin ? `<p class="small muted" style="margin:-.4rem 0 .8rem">${statusBadge(E.campaignStatus(k, S.now))} ${E.fmtDate(E.day(k.start))} → ${E.fmtDate(E.day(k.end))} · Psychologues : ${k.psychologueIds.length ? esc(k.psychologueIds.map((id) => E.byId(S.db.accounts, id).nom).join(", ")) : '<span class="badge ORANGE">à attribuer</span>'}</p>` : ""}
     <div class="tiles"><div class="tile ORANGE"><div class="v">${count("A_FAIRE")}</div><div class="l">Entretiens à faire${S.ui.pf.unitId ? ` · ${esc(unitName(k.clientId, S.ui.pf.unitId))}` : ""}</div></div><div class="tile"><div class="v">${count("BROUILLON")}</div><div class="l">Avis en cours</div></div><div class="tile VERT"><div class="v">${count("VALIDE")}</div><div class="l">Rapports envoyés</div></div></div>
     ${participantsBlock(k, { psy: true })}`;
   }
 
   function viewInterview() {
     const a = me(), r = E.byId(S.db.responses, S.params.responseId);
-    const back = '<div class="crumbs"><button type="button" data-act="nav" data-screen="interviews">← Mes entretiens</button></div>';
+    const back = `<div class="crumbs"><button type="button" data-act="nav" data-screen="interviews">← ${a.role === "ADMIN_YODAN" ? "Entretiens" : "Mes entretiens"}</button></div>`;
     if (!r || !E.canSeeResponse(S.db, a, r, S.now)) { return `${back}<div class="banner err">Ce dossier n'est pas dans vos campagnes.</div>`; }
     const k = camp(r.campaignId), c = client(r.clientId), z = r.result.profil, A = TX.avis;
     const V = E.interviewView(S.db, a, r, S.now), st = E.interviewState(r, S.now), locked = st === "VALIDE";
@@ -948,6 +971,10 @@
     const av = ui.avis || (V.avis ? { ...V.avis } : { date: E.isoDate(S.now), concordance: "", synthese: "", orientation: "", risque: "", reco: null, type: "", urgence: "", commentaire: "" });
     ui.avis = av;
     const radio = (name, value, label, cur, dis) => `<label${dis ? ' class="disabled"' : ""}><input type="radio" name="${name}" value="${value}"${String(cur) === String(value) ? " checked" : ""}${dis ? " disabled" : ""} data-avis-live> ${esc(label)}</label>`;
+    const authorAcc = V.avis ? E.byId(S.db.accounts, V.avis.by) : null;
+    const adminBanner = a.role !== "ADMIN_YODAN" ? "" : `<div class="banner">Vous ${locked ? "consultez" : "rédigez"} en tant qu'<strong>Admin Yodan</strong>${locked ? "" : " : votre nom sera enregistré comme auteur de l'avis et chaque action est tracée dans l'Historique"}. Psychologue(s) de la campagne : ${k.psychologueIds.length ? esc(k.psychologueIds.map((id) => E.byId(S.db.accounts, id).nom).join(", ")) : "aucun (à attribuer)"}.</div>`
+      + (st === "BROUILLON" && authorAcc && authorAcc.id !== a.id ? `<div class="banner warn">Brouillon de <strong>${esc(authorAcc.nom)}</strong> (${esc(E.ROLES[authorAcc.role])}), enregistré le ${E.fmtDateTime(V.avis.savedAt)}. Si vous l'enregistrez, vous en devenez l'auteur.</div>` : "")
+      + (locked && authorAcc ? `<div class="banner ok">Avis validé par <strong>${esc(E.byId(S.db.accounts, V.avis.validatedBy || V.avis.by).nom)}</strong> (${esc(E.ROLES[E.byId(S.db.accounts, V.avis.validatedBy || V.avis.by).role])}).</div>` : "");
     const errors = ui.errors.length ? `<div class="banner err" role="alert"><strong>À corriger avant l'envoi du rapport :</strong><ul>${ui.errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
     /* III. Avis du psychologue (rapport) */
     const psyAvis = locked
@@ -966,9 +993,9 @@
     const report = `<section class="card section-card"><h3>1- Rapport d'entretien</h3>
         <fieldset class="field"><legend>Version</legend><div class="choices">${E.REPORT_VERSIONS.map((x) => `<label><input type="radio" name="reportVersion" value="${x}"${x === version ? " checked" : ""} data-report-version> ${x === "COMPLET" ? "Complète (avec le commentaire au décideur)" : "Salarié (sans le point 4)"}</label>`).join("")}</div></fieldset>
         <div class="actions"><button class="btn sm ghost" type="button" data-act="report-preview" data-id="${r.id}">Générer le rapport</button>
-          <button class="btn sm ghost" type="button" data-act="report-share" data-id="${r.id}"${locked ? "" : " disabled"}>Envoyer à un tiers</button>
+          <button class="btn sm ghost" type="button" data-act="report-share" data-id="${r.id}"${locked ? "" : " disabled"}>Envoyer au participant</button>
           <button class="btn sm ghost" type="button" data-act="report-export" data-id="${r.id}"${locked ? "" : " disabled"}>Extraire (PDF)</button></div>
-        <p class="hint" style="margin:.4rem 0 0">${locked ? "« Envoyer à un tiers » : au salarié lui-même, à l'adresse de son bilan, toujours en version salarié, par un lien valable 24 h protégé par un code." : "Aperçu possible dès maintenant ; envoi et extraction après « Envoyer le rapport »."}</p>
+        <p class="hint" style="margin:.4rem 0 0">${locked ? "« Envoyer au participant » : au salarié lui-même, à l'adresse de son bilan, toujours en version salarié, par un lien valable 24 h protégé par un code." : "Aperçu possible dès maintenant ; envoi et extraction après « Envoyer le rapport »."}</p>
         ${sharesList(V.shares)}</section>`;
     /* 2- Avis orienté décision (inchangé) ; le commentaire est le point 4 du rapport complet */
     const decision = `<section class="card section-card"><h3>2- Avis orienté décision</h3>
@@ -986,6 +1013,7 @@
     const right = `<div>${generalCard(r)}${careCard(a, r)}${report}${decision}</div>`;
     return `${back}
     <div class="page-head"><div><p class="eyebrow">${esc(c.nom)} · ${esc(k.nom)} · ${esc(unitName(c.id, r.unitId))}</p><h1>${esc(`${r.prenom} ${r.nom}`)}</h1><div class="small muted">Identifiant ${esc(r.pseudo)} · test terminé le ${E.fmtDateTime(r.completedAt)} · ${itwBadge(st)}</div></div></div>
+    ${adminBanner}
     <section class="card section-card"><h3>Coordonnées pour l'entretien</h3><dl class="kv">
       <dt>Téléphone</dt><dd><strong class="nowrap">${esc(r.tel)}</strong></dd><dt>E-mail</dt><dd>${esc(r.email)}</dd><dt>${E.UNIT_WORD[c.type].One}</dt><dd>${esc(unitName(c.id, r.unitId))}</dd></dl>
       ${c.type === "M" ? '<p class="small muted" style="margin-bottom:0">Le participant a accepté la transmission de l\'avis orienté décision (pas du rapport) aux professionnels de santé de sa mutuelle.</p>' : ""}</section>
@@ -1058,6 +1086,7 @@
     "care-close"(el) { const r = E.byId(S.db.responses, el.dataset.id); confirmModal("Clore la prise en charge", `Clore la prise en charge de ${esc(r.prenom + " " + r.nom)} ? Le statut de l'entretien n'est pas modifié.`, "care-close-ok", { id: r.id }, "Passer à clos"); },
     "care-close-ok"(el) { attempt(() => { E.closeCare(S.db, me(), el.dataset.id, S.now); toast("Prise en charge close."); }); closeModal(); render(); },
     "nav-itw"(el) { go("interview", { responseId: el.dataset.id }); },
+    "campaign-end"(el) { openModal(campaignEndModal(camp(el.dataset.id))); },
     /* Rapport d'entretien généré (v1.6) : aperçu, extraction PDF, envoi au salarié par lien sécurisé 24 h. */
     "report-preview"(el) {
       const r = E.byId(S.db.responses, el.dataset.id), a = me(), version = el.dataset.version || S.ui.itw.version || "COMPLET";
@@ -1306,6 +1335,11 @@
       try { const p = E.createPsychologue(S.db, me(), d, S.now); pushMail(p.email, TX.emails.invitationPsychologue()); closeModal(); toast("Compte créé ; invitation envoyée."); render(); }
       catch (e) { if (!e.business) { throw e; } openModal(psyModal(d, e.list || [e.message])); }
     },
+    "campaign-end"(fd, form) {
+      const k = camp(form.dataset.id), value = String(fd.get("end") || "");
+      try { const res = E.changeCampaignEnd(S.db, me(), k.id, value, S.now); closeModal(); toast(`${res.action === "Réouverture de campagne" ? "Campagne rouverte" : "Campagne prolongée"} jusqu'au ${E.fmtDate(E.day(res.to))}.`); render(); }
+      catch (e) { if (!e.business) { throw e; } openModal(campaignEndModal(k, e.message, value)); }
+    },
     "psy-assign"(fd, form) {
       const k = camp(form.dataset.id);
       try { E.setCampaignPsychologues(S.db, me(), k.id, fd.getAll("psychologueIds"), S.now); closeModal(); toast("Psychologues enregistrés."); render(); }
@@ -1327,7 +1361,7 @@
       }
       const errs = E.avisErrors(S.db, r, S.ui.itw.avis, S.now);
       if (errs.length) { S.ui.itw.errors = errs; return render(); }
-      confirmModal("Envoyer le rapport", `Le rapport d'entretien de ${esc(r.pseudo)} est généré et l'avis est verrouillé. Seul l'avis orienté décision devient visible des décideurs. ${client(r.clientId).type === "M" ? "Le délai de la région démarre maintenant." : ""} Le salarié ne reçoit rien tant que vous n'utilisez pas « Envoyer à un tiers ».`, "avis-validate-ok", {}, "Envoyer le rapport");
+      confirmModal("Envoyer le rapport", `Le rapport d'entretien de ${esc(r.pseudo)} est généré et l'avis est verrouillé. Seul l'avis orienté décision devient visible des décideurs. ${client(r.clientId).type === "M" ? "Le délai de la région démarre maintenant." : ""} Le salarié ne reçoit rien tant que vous n'utilisez pas « Envoyer au participant ».`, "avis-validate-ok", {}, "Envoyer le rapport");
     },
   };
   function finishLogin(a) {
@@ -1361,6 +1395,7 @@
         if (grp === "val" && key === "clientId") { S.ui.val.campaignId = ""; }
         if (grp === "care" && key === "clientId") { S.ui.care.campaignId = ""; }
         if (grp === "psy" && key === "campaignId") { S.ui.pf = {}; }
+        if (grp === "psy" && key === "clientId") { S.ui.psy.campaignId = ""; S.ui.pf = {}; }
         render(); return;
       }
       if (el.matches("[data-imc]")) {
@@ -1456,7 +1491,7 @@
       if (S.screen === "validation") { items.push("Pour voir le verrou de séquence : filtre « État : Entretien en attente » (boutons grisés), puis validez l'avis du dossier en vous connectant comme psychologue (sélecteur Rôle / compte)."); }
       if (S.screen === "detail" && me().role !== "ADMIN_YODAN") { items.push("Médecin-conseil et superviseur secondaire voient l'identifiant (P-XXXXX), le rapport du test et l'avis du psychologue ; jamais le nom, les coordonnées ni le rapport d'entretien."); }
       if (S.screen === "interviews") { items.push("Filtre « Direction / Région » : il apparaît quand la campagne couvre plusieurs directions ; les compteurs suivent le filtre. Filtrez sur « Entretien à faire » puis ouvrez un dossier : remplissez l'avis (III + avis orienté décision) et « Envoyer le rapport ». Revenez ensuite côté médecin-conseil ou Admin Yodan."); }
-      if (S.screen === "interview") { items.push("« Générer le rapport » montre l'aperçu, même en brouillon. Comparez les versions « Complète » et « Salarié » (le point 4 disparaît). Après « Envoyer le rapport » : « Extraire » ouvre l'impression (enregistrer en PDF) et « Envoyer à un tiers » dépose un e-mail neutre dans la boîte simulée, avec un bouton pour ouvrir le lien côté salarié. Essayez d'envoyer sans synthèse ni orientation : refus avec la liste des points à corriger."); }
+      if (S.screen === "interview") { items.push("« Générer le rapport » montre l'aperçu, même en brouillon. Comparez les versions « Complète » et « Salarié » (le point 4 disparaît). Après « Envoyer le rapport » : « Extraire » ouvre l'impression (enregistrer en PDF) et « Envoyer au participant » dépose un e-mail neutre dans la boîte simulée, avec un bouton pour ouvrir le lien côté salarié. Essayez d'envoyer sans synthèse ni orientation : refus avec la liste des points à corriger."); }
       if (S.screen === "campaigns" && me().role === "SUP_PRINCIPAL") { items.push("Option activée pour Alpha Industries (fiche client › Options). Le superviseur principal de Mutuelle Beta ne voit pas ce menu : l'option est désactivée pour ce client. La campagne « Production & Logistique » a été créée par le superviseur principal d'Alpha et cible 2 directions."); }
       if (S.screen === "clientForm") { items.push("Effectif par direction : modifiez une valeur, l'avertissement d'écart se met à jour en direct. Gamma Services a volontairement un écart (20 + 35 ≠ 60). L'enregistrement n'est jamais bloqué."); }
       if (S.screen === "campaigns" && ["ASSISTANTE_SOCIALE", "VALIDATEUR"].includes(me().role)) { items.push("La campagne « Adhérents région Ouest » a été créée par l'assistante sociale : ses psychologues sont « à attribuer » par l'Admin Yodan (bouton « Psychologues » dans Clients › Mutuelle Beta › Campagnes)."); }
