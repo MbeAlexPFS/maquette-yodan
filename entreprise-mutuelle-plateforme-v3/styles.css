@@ -338,7 +338,11 @@ table.rt { width: 100%; border-collapse: collapse; font-size: .87rem; background
 .compact .crud input[type=number] { max-width: none; }
 
 /* ---------- v1.8.1 : bloc « Signaux d'alerte » en bas des dimensions, répartition par zone en pourcentage ---------- */
-.dims .dim.dim-alert { margin: .1rem -.6rem .6rem; padding: .45rem .6rem; border-top: 0; border-radius: 6px; background: var(--y-bg); }
+/* v1.8.4 : « Profils » à gauche sur toute la hauteur ; à droite, « Dimensions » puis « Signaux d'alerte » empilés. Mobile : tout en colonne. */
+.dash-col { display: flex; flex-direction: column; gap: .9rem; min-width: 0; }
+.dash-col > .card { margin-bottom: 0; }
+.alert-card .zsplit { height: 24px; margin-top: .4rem; }
+.alert-card .zsplit > span { font-size: .8rem; }
 .zsplit { display: flex; height: 20px; border-radius: 4px; overflow: hidden; background: #e8edf3; }
 .zsplit > span { display: flex; align-items: center; justify-content: center; height: 100%; font-size: .72rem; font-weight: 700; white-space: nowrap; overflow: hidden; }
 .zsplit > .z-VERT { background: var(--vert); color: #fff; }
@@ -358,17 +362,14 @@ table.rt { width: 100%; border-collapse: collapse; font-size: .87rem; background
 .dg-fill.z-ROUGE { background: var(--rouge); }
 .dg-tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--y-title); opacity: .55; }
 /* v1.8.2 : chiffres des seuils sous la jauge et pastille du score moyen (retour de la v1.7). */
-.dg-scale { position: relative; height: .8rem; font-size: .68rem; color: var(--y-muted); }
+.dg-scale { position: relative; height: .9rem; font-size: .68rem; color: var(--y-muted); }
 .dg-scale span { position: absolute; top: 1px; transform: translateX(-50%); line-height: 1; }
 .dims .val { text-align: right; font-weight: 700; background: #eef5ee; border-radius: 10px; font-size: .8rem; padding: 0 .3rem; }
 .dims .val.z-VERT { background: var(--vert-soft); color: var(--vert); }
 .dims .val.z-ORANGE { background: var(--orange-soft); color: var(--orange-ink); }
 .dims .val.z-ROUGE { background: var(--rouge-soft); color: var(--rouge); }
-.dims .val.val-total { background: #fff; color: var(--y-text); font-weight: 600; }
 /* v1.7.1 : jauges séparées les unes des autres (trait + espacement) pour une lecture plus nette. */
-.dims .dim { margin: 0; padding: .53rem 0 .43rem; border-top: 1px solid var(--border); }
-/* v1.8.2 : espacement resserré pour garder la hauteur du bloc malgré les chiffres des seuils (mesuré : PC 339 px, mobile 411 px). */
-.compact .dims .dim:not(.dim-alert) { padding: .57rem 0 .47rem; }
+.dims .dim { margin: 0; padding: .8rem 0; border-top: 1px solid var(--border); }
 .dims .dim:first-child { border-top: 0; padding-top: .2rem; }
 .dims-note { margin: 0; padding-top: .6rem; border-top: 1px solid var(--border); }
 .list-box .list-tools { margin-top: .6rem; }

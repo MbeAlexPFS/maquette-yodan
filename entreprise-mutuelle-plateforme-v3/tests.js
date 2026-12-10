@@ -1106,7 +1106,7 @@ function runTests() {
       A.render();
     }
   });
-  test("Interface · tableau de bord : A à D = jauge + chiffres des seuils + score moyen ; signaux d'alerte = bloc en bas des dimensions, jauge de répartition en nombres de bilans (vert, orange, rouge = signal fort)", () => {
+  test("Interface · tableau de bord : A à D = jauge + chiffres des seuils + score moyen ; signaux d'alerte = carte à part (pas une moyenne), jauge de répartition en nombres de bilans (vert, orange, rouge = signal fort)", () => {
     const A = window.APP, S = A.S;
     const saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, ui: { ...S.ui } };
     const app = document.getElementById("app");
@@ -1115,7 +1115,7 @@ function runTests() {
       const k = S.db.campaigns.find((x) => S.db.responses.filter((r) => r.campaignId === x.id && r.completedAt <= S.now).length >= 10);
       A.go("campaign", { campaignId: k.id });
       const d = E.dashboard(S.db, admin, { ...S.ui.dash, clientId: k.clientId }, S.now);
-      const gauges = app.querySelectorAll(".dims .dim:not(.dim-alert)");
+      const gauges = app.querySelectorAll(".dims .dim");
       eq([...gauges].map((el) => el.dataset.dim), ["A", "B", "C", "D"], "4 jauges de moyenne, sans la partie E");
       gauges.forEach((el) => {
         const x = d.dims.find((y) => y.key === el.dataset.dim), t = E.DIM_SEUILS[x.key];
@@ -1124,17 +1124,20 @@ function runTests() {
         eq([...el.querySelectorAll(".dg-scale span")].map((s) => s.textContent), [t.orange, t.vert].sort((a, b) => a - b).map((v) => String(Math.round(v))), `${x.key} : chiffres des seuils`);
         assert(!el.querySelector(".dg-dist, .dg-caption, .zsplit"), `${x.key} : pas de répartition par zone sous la jauge`);
       });
-      const alert = app.querySelectorAll(".dims .dim-alert");
-      eq(alert.length, 1, "un seul bloc signaux d'alerte");
-      const blk = alert[0], all = [...app.querySelectorAll(".dims > *")];
-      eq(blk.dataset.dim, "E", "bloc de la partie E");
-      assert(all.indexOf(blk) > all.indexOf(gauges[gauges.length - 1]) && !blk.querySelector(".dgauge"), "en bas des jauges, sans jauge de moyenne");
+      const alert = app.querySelectorAll(".alert-card");
+      eq(alert.length, 1, "une seule carte signaux d'alerte");
+      const blk = alert[0];
+      eq(blk.dataset.dim, "E", "carte de la partie E");
+      assert(!blk.closest(".dims") && !app.querySelector(".dims [data-dim=\"E\"]"), "hors du bloc « moyenne sur 100 »");
+      assert(blk.parentElement.classList.contains("dash-col") && blk.previousElementSibling.classList.contains("dims-card") && !blk.querySelector(".dgauge, .val"), "à droite, sous « Dimensions », sans jauge ni score de moyenne");
+      const prof = app.querySelector(".dash-row > .card"), rb = (el) => el.getBoundingClientRect();
+      if (!app.classList.contains("compact")) { assert(rb(prof).right <= rb(blk).left && Math.abs(rb(prof).bottom - rb(blk).bottom) <= 2, "PC : « Profils » à gauche, sur toute la hauteur de la colonne de droite"); }
       const x = d.dims.find((y) => y.key === "E"), segs = [...blk.querySelectorAll(".zsplit > span")];
       segs.forEach((s) => {
         eq(Number(s.dataset.n), x.repartition[s.dataset.zone].n, `E / ${s.dataset.zone} : même nombre que les données`);
         assert(!s.textContent.includes("%") && (s.textContent === "" || s.textContent === s.dataset.n), `E / ${s.dataset.zone} : nombre affiché, pas de pourcentage`);
       });
-      eq(blk.querySelector(".val").textContent.trim(), String(d.kpis.bilans), "E : total = bilans des chiffres clés");
+      eq(blk.querySelector(".alert-total").textContent.trim(), String(d.kpis.bilans), "E : total = bilans des chiffres clés");
       eq(segs.map((s) => s.dataset.zone), E.ZONES.filter((z) => x.repartition[z].n), "ordre vert → orange → rouge, zones vides absentes");
       assert(!app.querySelector(".zsplit-row"), "plus de bloc de répartition pour chaque partie");
       const list = S.db.responses.filter((r) => r.campaignId === k.id && r.completedAt <= S.now);

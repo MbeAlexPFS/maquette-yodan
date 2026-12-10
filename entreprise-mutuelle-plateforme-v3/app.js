@@ -525,18 +525,20 @@
       </div><span class="val z-${x.zone}" data-zone="${x.zone}" title="Score moyen sur 100">${x.moyenne}</span></div>`;
   }
   /**
-   * Signaux d'alerte (v1.8.1, 10/12/2026) : la partie E n'est pas une moyenne. Bloc à part, en bas du bloc des dimensions :
-   * une jauge de répartition des bilans par zone, en pourcentage (vert → orange → rouge). Rouge = signal fort exactement
-   * (un item au maximum ou total ≥ 4/6). Pourcentages arrondis séparément, comme l'anneau des profils. Masqué sous le seuil avec le reste.
+   * Signaux d'alerte (v1.8.3, 10/12/2026) : la partie E n'est pas une moyenne sur 100 ⇒ carte à part, sous « Profils » et « Dimensions ».
+   * Jauge de répartition des bilans par zone, en nombres (vert → orange → rouge). Rouge = signal fort exactement
+   * (un item au maximum ou total ≥ 4/6). Masquée sous le seuil d'anonymat avec le reste du tableau de bord.
    */
-  function alertBlock(x) {
+  function alertCard(x) {
     const R = x.repartition, tot = E.ZONES.reduce((s2, z) => s2 + R[z].n, 0);
     /* v1.8.2 (10/12/2026) : nombres de bilans (et non plus pourcentages) dans les segments ; largeur toujours proportionnelle. */
     const bil = (n) => `${n} bilan${n > 1 ? "s" : ""}`;
     const aria = tot ? `${x.label} : ${E.ZONES.map((z) => `${E.DIM_ZONE_LIB[z]} ${bil(R[z].n)}`).join(", ")} sur ${tot} ; rouge = signal fort` : `${x.label} : aucun bilan`;
     const segs = tot ? E.ZONES.filter((z) => R[z].n).map((z) => `<span class="z-${z}" data-zone="${z}" data-n="${R[z].n}" style="width:${(R[z].n / tot) * 100}%" title="${E.DIM_ZONE_LIB[z]}${z === "ROUGE" ? " (signal fort)" : ""} : ${bil(R[z].n)} sur ${tot}">${(R[z].n / tot) * 100 >= 4 ? R[z].n : ""}</span>`).join("") : "";
-    return `<div class="dim dim-alert" data-dim="${x.key}"><span>${esc(x.label)}${x.source ? ` <span class="muted small">(${x.source})</span>` : ""}</span>
-      <div class="zsplit" role="img" aria-label="${esc(aria)}" title="${esc(E.DIM_LECTURE.E)}">${segs}</div><span class="val val-total" title="Nombre de bilans">${tot || "–"}</span></div>`;
+    return `<div class="card alert-card" data-dim="${x.key}"><h3>${esc(x.label)}</h3>
+      <p class="small muted" style="margin-top:-.3rem">Nombre de bilans dans chaque zone, sur <strong class="alert-total">${tot}</strong> bilan${tot > 1 ? "s" : ""}. Ce n'est pas une moyenne : un seul signal fort suffit à classer un bilan en rouge.</p>
+      <div class="zsplit" role="img" aria-label="${esc(aria)}" title="${esc(E.DIM_LECTURE.E)}">${segs}</div>
+      <div class="mini-legend"><span><i class="s-VERT"></i>Vert : bon</span><span><i class="s-ORANGE"></i>Orange : modéré</span><span><i class="s-ROUGE"></i>Rouge : signal fort (un item au niveau maximal ou un total d'au moins 4 sur 6)</span></div></div>`;
   }
   function themePreview(d) {
     const t = E.theme(d.theme);
@@ -776,10 +778,9 @@
       return `<div class="donut-wrap"><svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Répartition des profils">${segs}<text x="70" y="78" text-anchor="middle" font-family="Bebas Neue, Impact" font-size="28" fill="#002C4C">${K.bilans}</text></svg>
         <ul class="legend">${E.ZONES.map((z) => `<li><span><span class="sw s-${z}"></span>${E.ZONE[z].libelle}</span><strong>${K[z]}</strong><span class="muted">${Math.round((K[z] / tot) * 100)} %</span></li>`).join("")}</ul></div>`;
     })();
-    /* v1.8.1 : jauges de moyenne pour A à D ; la partie E (signaux d'alerte) a son propre bloc de répartition, en bas. */
+    /* v1.8.3 : jauges de moyenne pour A à D seulement ; la partie E (signaux d'alerte) a sa propre carte, sous cette rangée. */
     const dims = `<div class="dims">${d.dims.filter((x) => x.key !== "E").map((x) => dimGauge(x)).join("")}
-      ${alertBlock(d.dims.find((x) => x.key === "E"))}
-      <p class="small muted dims-note">Bien-être et vécu au travail : plus c'est haut, mieux c'est. Stress et épuisement : plus c'est bas. Signaux d'alerte : nombre de bilans par zone, rouge = signal fort.</p></div>`;
+      <p class="small muted dims-note">Bien-être et vécu au travail : plus c'est haut, mieux c'est. Stress et épuisement : plus c'est bas, mieux c'est.</p></div>`;
     /* « Ce que disent les réponses » (v1.6) : part des bilans ayant donné une des réponses les plus défavorables (1 sur 3 choix, 2 à partir de 4), question par question. */
     const pk = S.ui.dashPart || "A", sec = E.SECTIONS.find((x) => x.key === pk), its = d.items.filter((x) => x.part === pk);
     const sameLabels = its.every((x) => x.defavLabels.join("|") === its[0].defavLabels.join("|"));
@@ -803,7 +804,8 @@
         : `<tr${x.campaignId === f.campaignId ? ' style="font-weight:700"' : ""}>${td("Campagne", esc(x.nom))}${td("Bilans", x.bilans, "num")}${td("Satisfaisant", x.VERT, "num")}${td("Vigilance", x.ORANGE, "num")}${td("À prendre en charge", x.ROUGE, "num")}${td("Bien-être moyen", x.bienEtre ?? "—", "num")}</tr>`).join("")}
     </tbody></table></div></div>`;
     return `${filters}${!d.threshold ? '<div class="banner small">Vue Admin Yodan : le seuil d\'anonymat (moins de 5) ne s\'applique pas.</div>' : ""}${tiles}${part}
-      <div class="dash-row"><div class="card"><h3>Profils</h3>${donut}</div><div class="card"><h3>Dimensions (moyenne sur 100)</h3>${dims}</div></div>
+      <div class="dash-row"><div class="card"><h3>Profils</h3>${donut}</div><div class="dash-col"><div class="card dims-card"><h3>Dimensions (moyenne sur 100)</h3>${dims}</div>
+        ${alertCard(d.dims.find((x) => x.key === "E"))}</div></div>
       ${signals}
       <h2>Par groupe</h2>${groups}${comp}`;
   }
