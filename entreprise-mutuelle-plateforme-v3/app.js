@@ -514,13 +514,15 @@
     const lab = `<span>${esc(x.label)}${x.source ? ` <span class="muted small">(${x.source})</span>` : ""}</span>`;
     if (!x.zone) {
       /* Aucun bilan (vue Admin Yodan, sans seuil) : jauge vide, ni couleur ni zone, pour ne pas afficher un faux « Préoccupant ». */
-      return `<div class="dim">${lab}<div class="dgauge" role="img" aria-label="${esc(x.label)} : aucun bilan" title="Aucun bilan"><div class="dg-track"></div></div></div>`;
+      return `<div class="dim">${lab}<div class="dgauge" role="img" aria-label="${esc(x.label)} : aucun bilan" title="Aucun bilan"><div class="dg-track"></div></div><span class="val">–</span></div>`;
     }
-    const t = E.DIM_SEUILS[x.key];
+    /* v1.8.2 (10/12/2026) : retour des chiffres des seuils sous la jauge et du score moyen (sur 100) dans la pastille, comme en v1.7. */
+    const t = E.DIM_SEUILS[x.key], ticks = [t.orange, t.vert].sort((a, b) => a - b), fr = (v) => String(Math.round(v));
     return `<div class="dim" data-dim="${x.key}">${lab}
       <div class="dgauge" role="img" aria-label="${esc(x.label)} : moyenne ${x.moyenne} sur 100, ${E.DIM_ZONE_LIB[x.zone]}. ${esc(E.DIM_LECTURE[x.key])}" title="${esc(E.DIM_LECTURE[x.key])}">
-        <div class="dg-track">${E.dimBands(x.key).map((b) => `<i class="dg-band z-${b.zone}" style="left:${b.from}%;width:${b.to - b.from}%"></i>`).join("")}<span class="dg-fill z-${x.zone}" style="width:${x.moyenne}%"></span>${[t.orange, t.vert].map((v) => `<b class="dg-tick" style="left:${v}%"></b>`).join("")}</div>
-      </div></div>`;
+        <div class="dg-track">${E.dimBands(x.key).map((b) => `<i class="dg-band z-${b.zone}" style="left:${b.from}%;width:${b.to - b.from}%"></i>`).join("")}<span class="dg-fill z-${x.zone}" style="width:${x.moyenne}%"></span>${ticks.map((v) => `<b class="dg-tick" style="left:${v}%"></b>`).join("")}</div>
+        <div class="dg-scale" aria-hidden="true">${ticks.map((v) => `<span style="left:${v}%">${fr(v)}</span>`).join("")}</div>
+      </div><span class="val z-${x.zone}" data-zone="${x.zone}" title="Score moyen sur 100">${x.moyenne}</span></div>`;
   }
   /**
    * Signaux d'alerte (v1.8.1, 10/12/2026) : la partie E n'est pas une moyenne. Bloc à part, en bas du bloc des dimensions :
@@ -529,10 +531,12 @@
    */
   function alertBlock(x) {
     const R = x.repartition, tot = E.ZONES.reduce((s2, z) => s2 + R[z].n, 0);
-    const aria = tot ? `${x.label} : ${E.ZONES.map((z) => `${E.DIM_ZONE_LIB[z]} ${R[z].pct} %`).join(", ")} ; rouge = signal fort (${R.ROUGE.n} bilan${R.ROUGE.n > 1 ? "s" : ""})` : `${x.label} : aucun bilan`;
-    const segs = tot ? E.ZONES.filter((z) => R[z].n).map((z) => `<span class="z-${z}" data-zone="${z}" data-pct="${R[z].pct}" style="width:${(R[z].n / tot) * 100}%" title="${E.DIM_ZONE_LIB[z]}${z === "ROUGE" ? " (signal fort)" : ""} : ${R[z].pct} %">${R[z].pct >= 9 ? `${R[z].pct} %` : ""}</span>`).join("") : "";
+    /* v1.8.2 (10/12/2026) : nombres de bilans (et non plus pourcentages) dans les segments ; largeur toujours proportionnelle. */
+    const bil = (n) => `${n} bilan${n > 1 ? "s" : ""}`;
+    const aria = tot ? `${x.label} : ${E.ZONES.map((z) => `${E.DIM_ZONE_LIB[z]} ${bil(R[z].n)}`).join(", ")} sur ${tot} ; rouge = signal fort` : `${x.label} : aucun bilan`;
+    const segs = tot ? E.ZONES.filter((z) => R[z].n).map((z) => `<span class="z-${z}" data-zone="${z}" data-n="${R[z].n}" style="width:${(R[z].n / tot) * 100}%" title="${E.DIM_ZONE_LIB[z]}${z === "ROUGE" ? " (signal fort)" : ""} : ${bil(R[z].n)} sur ${tot}">${(R[z].n / tot) * 100 >= 4 ? R[z].n : ""}</span>`).join("") : "";
     return `<div class="dim dim-alert" data-dim="${x.key}"><span>${esc(x.label)}${x.source ? ` <span class="muted small">(${x.source})</span>` : ""}</span>
-      <div class="zsplit" role="img" aria-label="${esc(aria)}" title="${esc(E.DIM_LECTURE.E)}">${segs}</div></div>`;
+      <div class="zsplit" role="img" aria-label="${esc(aria)}" title="${esc(E.DIM_LECTURE.E)}">${segs}</div><span class="val val-total" title="Nombre de bilans">${tot || "–"}</span></div>`;
   }
   function themePreview(d) {
     const t = E.theme(d.theme);
@@ -775,7 +779,7 @@
     /* v1.8.1 : jauges de moyenne pour A à D ; la partie E (signaux d'alerte) a son propre bloc de répartition, en bas. */
     const dims = `<div class="dims">${d.dims.filter((x) => x.key !== "E").map((x) => dimGauge(x)).join("")}
       ${alertBlock(d.dims.find((x) => x.key === "E"))}
-      <p class="small muted dims-note">Bien-être et vécu au travail : plus c'est haut, mieux c'est. Stress et épuisement : plus c'est bas. Signaux d'alerte : rouge = signal fort.</p></div>`;
+      <p class="small muted dims-note">Bien-être et vécu au travail : plus c'est haut, mieux c'est. Stress et épuisement : plus c'est bas. Signaux d'alerte : nombre de bilans par zone, rouge = signal fort.</p></div>`;
     /* « Ce que disent les réponses » (v1.6) : part des bilans ayant donné une des réponses les plus défavorables (1 sur 3 choix, 2 à partir de 4), question par question. */
     const pk = S.ui.dashPart || "A", sec = E.SECTIONS.find((x) => x.key === pk), its = d.items.filter((x) => x.part === pk);
     const sameLabels = its.every((x) => x.defavLabels.join("|") === its[0].defavLabels.join("|"));

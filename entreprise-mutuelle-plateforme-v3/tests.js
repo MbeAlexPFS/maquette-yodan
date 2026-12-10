@@ -1106,7 +1106,7 @@ function runTests() {
       A.render();
     }
   });
-  test("Interface · tableau de bord : jauges seules (sans chiffre à côté) pour A à D ; signaux d'alerte = bloc en bas des dimensions, jauge de répartition en % (vert, orange, rouge = signal fort)", () => {
+  test("Interface · tableau de bord : A à D = jauge + chiffres des seuils + score moyen ; signaux d'alerte = bloc en bas des dimensions, jauge de répartition en nombres de bilans (vert, orange, rouge = signal fort)", () => {
     const A = window.APP, S = A.S;
     const saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, ui: { ...S.ui } };
     const app = document.getElementById("app");
@@ -1118,9 +1118,11 @@ function runTests() {
       const gauges = app.querySelectorAll(".dims .dim:not(.dim-alert)");
       eq([...gauges].map((el) => el.dataset.dim), ["A", "B", "C", "D"], "4 jauges de moyenne, sans la partie E");
       gauges.forEach((el) => {
+        const x = d.dims.find((y) => y.key === el.dataset.dim), t = E.DIM_SEUILS[x.key];
         assert(el.querySelector(".dgauge .dg-track"), "jauge présente");
-        assert(!el.querySelector(".val, .dg-dist, .dg-scale, .dg-caption, .zsplit"), `${el.dataset.dim} : indication à côté de la jauge`);
-        assert(!/\d/.test(el.querySelector(".dgauge").textContent), `${el.dataset.dim} : chiffre affiché dans la jauge`);
+        eq(el.querySelector(".val").textContent.trim(), String(x.moyenne), `${x.key} : score moyen affiché = moyenne des données`);
+        eq([...el.querySelectorAll(".dg-scale span")].map((s) => s.textContent), [t.orange, t.vert].sort((a, b) => a - b).map((v) => String(Math.round(v))), `${x.key} : chiffres des seuils`);
+        assert(!el.querySelector(".dg-dist, .dg-caption, .zsplit"), `${x.key} : pas de répartition par zone sous la jauge`);
       });
       const alert = app.querySelectorAll(".dims .dim-alert");
       eq(alert.length, 1, "un seul bloc signaux d'alerte");
@@ -1128,7 +1130,11 @@ function runTests() {
       eq(blk.dataset.dim, "E", "bloc de la partie E");
       assert(all.indexOf(blk) > all.indexOf(gauges[gauges.length - 1]) && !blk.querySelector(".dgauge"), "en bas des jauges, sans jauge de moyenne");
       const x = d.dims.find((y) => y.key === "E"), segs = [...blk.querySelectorAll(".zsplit > span")];
-      segs.forEach((s) => eq(Number(s.dataset.pct), x.repartition[s.dataset.zone].pct, `E / ${s.dataset.zone} : même pourcentage que les données`));
+      segs.forEach((s) => {
+        eq(Number(s.dataset.n), x.repartition[s.dataset.zone].n, `E / ${s.dataset.zone} : même nombre que les données`);
+        assert(!s.textContent.includes("%") && (s.textContent === "" || s.textContent === s.dataset.n), `E / ${s.dataset.zone} : nombre affiché, pas de pourcentage`);
+      });
+      eq(blk.querySelector(".val").textContent.trim(), String(d.kpis.bilans), "E : total = bilans des chiffres clés");
       eq(segs.map((s) => s.dataset.zone), E.ZONES.filter((z) => x.repartition[z].n), "ordre vert → orange → rouge, zones vides absentes");
       assert(!app.querySelector(".zsplit-row"), "plus de bloc de répartition pour chaque partie");
       const list = S.db.responses.filter((r) => r.campaignId === k.id && r.completedAt <= S.now);
