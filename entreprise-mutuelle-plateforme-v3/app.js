@@ -24,7 +24,7 @@
   const zoneBadge = (z, txt) => `<span class="badge ${z}">${esc(txt || E.ZONE[z].libelle)}</span>`;
   const opt = (v, label, sel) => `<option value="${esc(v)}"${String(sel ?? "") === String(v) ? " selected" : ""}>${esc(label)}</option>`;
   const td = (label, content, cls = "") => `<td data-label="${esc(label)}"${cls ? ` class="${cls}"` : ""}>${content}</td>`;
-  const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+  const plural = (n, w, many = "") => `${n} ${n > 1 ? many || `${w}s` : w}`;
   const itwBadge = (st) => `<span class="badge ${st === "VALIDE" ? "VERT" : st === "BROUILLON" ? "info" : "ORANGE"}">${E.INTERVIEW[st]}</span>`;
   const statusBadge = (st) => `<span class="badge ${st === "EN_COURS" ? "VERT" : st === "A_VENIR" ? "info" : "off"}">${E.CAMPAIGN_STATUS[st]}</span>`;
 
@@ -394,10 +394,10 @@
 
   /* ---------- Fiche client ---------- */
   function draftFromClient(id) {
-    if (!id) { return { type: "E", tests: ["BSPA"], effectifDate: E.isoDate(S.now), unitsText: "", theme: "#296DA8", logo: "", options: { supCreeCampagnes: false }, unitEffectifs: {}, errors: [] }; }
+    if (!id) { return { type: "E", tests: ["BSPA"], effectifDate: E.isoDate(S.now), unitRows: [emptyRow("units")], theme: "#296DA8", logo: "", options: { supCreeCampagnes: false }, unitEffectifs: {}, errors: [] }; }
     const c = client(id), eff = c.effectifs[c.effectifs.length - 1];
     const unitEffectifs = Object.fromEntries(c.units.map((u) => [u.id, E.unitEffectifAt(u, S.now) ?? ""]));
-    return { id, nom: c.nom, type: c.type, emailPro: c.emailPro, secteur: c.secteur, effectif: eff.valeur, effectifDate: E.isoDate(S.now), tests: c.tests.slice(), unitsText: "", theme: c.theme || "#296DA8", logo: c.logo, options: { ...(c.options || {}) }, unitEffectifs, errors: [] };
+    return { id, nom: c.nom, type: c.type, emailPro: c.emailPro, secteur: c.secteur, effectif: eff.valeur, effectifDate: E.isoDate(S.now), tests: c.tests.slice(), unitRows: [emptyRow("units")], theme: c.theme || "#296DA8", logo: c.logo, options: { ...(c.options || {}) }, unitEffectifs, errors: [] };
   }
   function viewClientForm() {
     const d = S.ui.cf, c = d.id ? client(d.id) : null;
@@ -440,8 +440,10 @@
 
       <section class="card section-card"><h3>${W.Many}</h3>
         ${c ? `<p class="small">Existantes : ${c.units.map((u) => `<span class="badge plain info">${esc(u.nom)}</span>`).join(" ")}</p>` : ""}
-        <label class="field"><span>${c ? `Ajouter des ${W.many}` : `${W.Many} <span class="req">*</span>`} (une par ligne)</span><textarea name="unitsText" rows="5">${esc(d.unitsText)}</textarea></label>
-        <label class="field" style="margin-top:.5rem"><span class="hint">ou importer un fichier tableur (.csv, .txt : une valeur par ligne)</span><input type="file" accept=".csv,.txt" data-import-units></label>
+        <p class="small muted" style="margin:0 0 .4rem">${c ? `Ajouter des ${W.many}` : `${W.Many} <span class="req">*</span>`} : une ligne par ${W.one}, avec son effectif (facultatif, daté comme l'effectif global).</p>
+        ${listBox({ kind: "units", rows: d.unitRows, cols: CRUD_COLS.units(d.type), msg: d.unitsMsg, caption: c ? `${W.Many} à ajouter` : W.Many,
+          saveLabel: c ? `Enregistrer les ${W.many}` : "Enregistrer la liste",
+          hint: c ? `Les ${W.many} enregistrées s'ajoutent aussitôt au client (avec leur effectif). Une ${W.one} déjà utilisée ne se supprime pas.` : `Liste retenue pour la création du client (au moins une ${W.one}).` })}
       </section>
 
       ${c ? "" : `<section class="card section-card"><h3>Compte principal · ${d.type === "E" ? "Superviseur principal" : "Administrateur de la mutuelle"}</h3><div class="form-grid">
@@ -461,6 +463,41 @@
       <div class="form-actions"><button type="button" class="btn ghost" data-act="nav" data-screen="clients">Annuler</button><button class="btn" type="submit">${c ? "Enregistrer" : "Créer le client"}</button></div>
     </form>`;
   }
+  /** Colonnes des tableaux de saisie (v1.8). Directions / régions : nom + effectif. Participants : sans direction (choisie au questionnaire). */
+  const CRUD_COLS = {
+    units: (type) => [{ key: "nom", label: E.UNIT_WORD[type].One }, { key: "effectif", label: "Effectif", type: "number" }],
+    invitees: () => [{ key: "nom", label: "Nom" }, { key: "prenom", label: "Prénom" }, { key: "email", label: "E-mail professionnel", type: "email" }, { key: "tel", label: "Téléphone", type: "tel" }],
+  };
+  function emptyRow(kind) { return kind === "units" ? { nom: "", effectif: "" } : { nom: "", prenom: "", email: "", tel: "" }; }
+  /** Relit les champs du tableau `kind` (noms « kind-i-clé ») dans les lignes du brouillon. */
+  function readCrud(form, kind, rows) {
+    const fd = new FormData(form);
+    return (rows || []).map((r, i) => { const o = { ...r }; Object.keys(r).forEach((k) => { const v = fd.get(`${kind}-${i}-${k}`); if (v !== null) { o[k] = String(v); } }); return o; });
+  }
+  /** Ajoute des lignes importées après les lignes remplies (les lignes vides de fin sont retirées). */
+  function appendRows(rows, added) { const kept = (rows || []).filter((r) => Object.values(r).some((v) => String(v).trim())); return [...kept, ...added]; }
+  /**
+   * Liste de configuration (v1.8) : tableau CRUD (chaque ligne modifiable sur place, « Supprimer » par ligne, « Ajouter une ligne »).
+   * En dessous, « Enregistrer » à gauche, « Importer » et « Télécharger le modèle » à droite. Un import ajoute ses lignes au tableau, à relire avant d'enregistrer.
+   * @param {{ kind: "units"|"invitees", rows: object[], cols: {key: string, label: string, type?: string}[], caption: string, msg?: {kind: string, html: string}|null, saveLabel: string, hint: string, client?: string }} o
+   */
+  function listBox(o) {
+    const n = o.rows.filter((r) => Object.values(r).some((v) => String(v).trim())).length;
+    const input = (c, r, i) => `<input type="${c.type || "text"}"${c.type === "number" ? ' min="0" step="1" inputmode="numeric"' : ""} name="${o.kind}-${i}-${c.key}" value="${esc(r[c.key] ?? "")}" aria-label="${esc(`${c.label}, ligne ${i + 1}`)}">`;
+    return `<div class="list-box" data-list="${o.kind}">
+      <div class="table-wrap"><table class="rt crud"><caption class="sr-only">${esc(o.caption)}</caption>
+        <thead><tr><th class="num">N°</th>${o.cols.map((c) => `<th>${esc(c.label)}</th>`).join("")}<th><span class="sr-only">Actions</span></th></tr></thead><tbody>
+        ${o.rows.length ? o.rows.map((r, i) => `<tr>${td("Ligne", i + 1, "num muted")}${o.cols.map((c) => td(c.label, input(c, r, i))).join("")}${td("Actions", `<button type="button" class="btn sm danger" data-act="crud-del" data-kind="${o.kind}" data-i="${i}" aria-label="Supprimer la ligne ${i + 1}">Supprimer</button>`)}</tr>`).join("")
+          : `<tr><td colspan="${o.cols.length + 2}" class="small muted">Aucune ligne : ajoutez-en une ou importez un fichier.</td></tr>`}
+      </tbody></table></div>
+      <div class="crud-foot"><button type="button" class="btn sm ghost" data-act="crud-add" data-kind="${o.kind}">+ Ajouter une ligne</button><span class="small muted">${plural(n, "ligne remplie", "lignes remplies")} · ${o.hint}</span></div>
+      <div class="list-tools">
+        <button type="button" class="btn sm" data-act="list-save" data-kind="${o.kind}">${o.saveLabel}</button>
+        <span class="list-tools-right"><label class="btn sm ghost">Importer (.csv)<input type="file" accept=".csv,.txt" data-import-${o.kind === "units" ? "units" : "list"} hidden></label><button type="button" class="btn sm ghost" data-act="list-template" data-kind="${o.kind}"${o.client ? ` data-client="${o.client}"` : ""}>Télécharger le modèle</button></span>
+      </div>
+      ${o.msg ? `<div class="banner ${o.msg.kind}" role="status" style="margin-top:.6rem">${o.msg.html}</div>` : ""}
+    </div>`;
+  }
   /** Avertissement (non bloquant) : somme des directions ≠ effectif global, ou direction sans effectif. Calculé sur la saisie en cours. */
   function effectifGapBanner(d, c) {
     const W = E.UNIT_WORD[c.type];
@@ -468,6 +505,34 @@
     const missing = vals.filter((x) => x.v == null).map((x) => x.nom), somme = vals.reduce((s2, x) => s2 + (x.v || 0), 0), global = Number(d.effectif) || 0;
     if (!missing.length && somme === global) { return `<p class="small" style="margin:.5rem 0 0"><span class="badge VERT plain">OK</span> La somme des ${W.many} (${somme}) correspond à l'effectif global.</p>`; }
     return `<div class="banner warn" style="margin-top:.6rem">Avertissement : ${missing.length ? `${plural(missing.length, W.one)} sans effectif (${esc(missing.join(", "))}). ` : ""}${somme !== global ? `Somme des ${W.many} : <strong>${somme}</strong>, effectif global : <strong>${global}</strong> (écart ${somme - global > 0 ? "+" : ""}${somme - global}). ` : ""}L'enregistrement reste possible.</div>`;
+  }
+  /**
+   * Jauge d'une dimension (v1.8, 10/12/2026) : la jauge seule, sans chiffre ni pourcentage à côté. Bandes rouge / orange / vert aux seuils
+   * du BSPA, remplissage jusqu'à la moyenne sur 100, de la couleur de la zone. Toutes les parties, E compris. Valeur lue par les lecteurs d'écran (aria-label).
+   */
+  function dimGauge(x) {
+    const lab = `<span>${esc(x.label)}${x.source ? ` <span class="muted small">(${x.source})</span>` : ""}</span>`;
+    if (!x.zone) {
+      /* Aucun bilan (vue Admin Yodan, sans seuil) : jauge vide, ni couleur ni zone, pour ne pas afficher un faux « Préoccupant ». */
+      return `<div class="dim">${lab}<div class="dgauge" role="img" aria-label="${esc(x.label)} : aucun bilan" title="Aucun bilan"><div class="dg-track"></div></div></div>`;
+    }
+    const t = E.DIM_SEUILS[x.key];
+    return `<div class="dim" data-dim="${x.key}">${lab}
+      <div class="dgauge" role="img" aria-label="${esc(x.label)} : moyenne ${x.moyenne} sur 100, ${E.DIM_ZONE_LIB[x.zone]}. ${esc(E.DIM_LECTURE[x.key])}" title="${esc(E.DIM_LECTURE[x.key])}">
+        <div class="dg-track">${E.dimBands(x.key).map((b) => `<i class="dg-band z-${b.zone}" style="left:${b.from}%;width:${b.to - b.from}%"></i>`).join("")}<span class="dg-fill z-${x.zone}" style="width:${x.moyenne}%"></span>${[t.orange, t.vert].map((v) => `<b class="dg-tick" style="left:${v}%"></b>`).join("")}</div>
+      </div></div>`;
+  }
+  /**
+   * Signaux d'alerte (v1.8.1, 10/12/2026) : la partie E n'est pas une moyenne. Bloc à part, en bas du bloc des dimensions :
+   * une jauge de répartition des bilans par zone, en pourcentage (vert → orange → rouge). Rouge = signal fort exactement
+   * (un item au maximum ou total ≥ 4/6). Pourcentages arrondis séparément, comme l'anneau des profils. Masqué sous le seuil avec le reste.
+   */
+  function alertBlock(x) {
+    const R = x.repartition, tot = E.ZONES.reduce((s2, z) => s2 + R[z].n, 0);
+    const aria = tot ? `${x.label} : ${E.ZONES.map((z) => `${E.DIM_ZONE_LIB[z]} ${R[z].pct} %`).join(", ")} ; rouge = signal fort (${R.ROUGE.n} bilan${R.ROUGE.n > 1 ? "s" : ""})` : `${x.label} : aucun bilan`;
+    const segs = tot ? E.ZONES.filter((z) => R[z].n).map((z) => `<span class="z-${z}" data-zone="${z}" data-pct="${R[z].pct}" style="width:${(R[z].n / tot) * 100}%" title="${E.DIM_ZONE_LIB[z]}${z === "ROUGE" ? " (signal fort)" : ""} : ${R[z].pct} %">${R[z].pct >= 9 ? `${R[z].pct} %` : ""}</span>`).join("") : "";
+    return `<div class="dim dim-alert" data-dim="${x.key}"><span>${esc(x.label)}${x.source ? ` <span class="muted small">(${x.source})</span>` : ""}</span>
+      <div class="zsplit" role="img" aria-label="${esc(aria)}" title="${esc(E.DIM_LECTURE.E)}">${segs}</div></div>`;
   }
   function themePreview(d) {
     const t = E.theme(d.theme);
@@ -477,11 +542,12 @@
   }
   function readClientForm(form) {
     const fd = new FormData(form), d = S.ui.cf;
-    ["nom", "emailPro", "secteur", "effectif", "effectifDate", "unitsText", "compteNom", "compteEmail", "theme"].forEach((k) => { if (fd.has(k)) { d[k] = fd.get(k); } });
+    ["nom", "emailPro", "secteur", "effectif", "effectifDate", "compteNom", "compteEmail", "theme"].forEach((k) => { if (fd.has(k)) { d[k] = fd.get(k); } });
     if (!d.id && fd.get("type")) { d.type = fd.get("type"); }
     d.tests = fd.getAll("tests");
     d.options = { ...(d.options || {}), supCreeCampagnes: !!fd.get("supCreeCampagnes") };
     d.unitEffectifs = d.unitEffectifs || {};
+    d.unitRows = readCrud(form, "units", d.unitRows);
     for (const [k, v] of fd.entries()) { if (k.startsWith("ueff-")) { d.unitEffectifs[k.slice(5)] = String(v).trim(); } }
   }
 
@@ -585,15 +651,15 @@
       <div class="form-actions"><button type="button" class="btn ghost" data-act="modal-close">Annuler</button><button class="btn" type="submit">${reopen ? "Rouvrir" : "Prolonger"}</button></div>
     </form>`;
   }
-  function sampleList(c, unitIds = []) {
+  /** Exemple de liste (données fictives) : lignes du tableau des participants. */
+  function sampleList(c) {
     const dom = c.emailPro ? E.domainOf(c.emailPro) : "mail.exemple.test";
-    const us = unitIds.length ? c.units.filter((u) => unitIds.includes(u.id)) : c.units;
     const ppl = [["Kouassi", "Awa"], ["Traoré", "Yao"], ["Bamba", "Mariam"], ["Diallo", "Serge"], ["Aka", "Esther"], ["Konan", "Ibrahim"]];
-    return "nom;prénom;e-mail;téléphone;" + E.UNIT_WORD[c.type].one + "\n" + ppl.map(([n, p], i) => `${n};${p};${p.toLowerCase()}.${n.toLowerCase().replace("é", "e")}${700 + i}@${dom};07 00 11 22 ${String(30 + i)};${us[i % us.length].nom}`).join("\n");
+    return ppl.map(([n, p], i) => ({ nom: n, prenom: p, email: `${p.toLowerCase()}.${n.toLowerCase().replace("é", "e")}${700 + i}@${dom}`, tel: `07 00 11 22 ${String(30 + i)}` }));
   }
   function viewCampaignForm() {
-    const c = client(S.params.clientId), d = S.ui.kd || (S.ui.kd = { test: c.tests[0], liste: "", psychologueIds: [], unitIds: [], errors: [] });
-    const parsed = d.checked ? E.parseInviteeList(S.db, c.id, d.liste, d.unitIds || []) : null;
+    const c = client(S.params.clientId), d = S.ui.kd || (S.ui.kd = { test: c.tests[0], inviteeRows: [emptyRow("invitees")], psychologueIds: [], unitIds: [], errors: [] });
+    const parsed = d.checked ? E.checkInviteeRows(S.db, c.id, d.inviteeRows) : null;
     const W = E.UNIT_WORD[c.type];
     const admin = me().role === "ADMIN_YODAN";
     const psys = S.db.accounts.filter((x) => x.role === "PSYCHOLOGUE" && x.active);
@@ -614,18 +680,19 @@
       </div><p class="small muted">Le statut (à venir, en cours, terminée) découle des dates. Effectif retenu : celui enregistré à la date de début.</p></section>
       <section class="card section-card"><h3>Cible</h3>
         <fieldset class="field"><legend>${W.Many} concernées</legend><div class="choices">${c.units.map((u) => `<label><input type="checkbox" name="unitIds" value="${u.id}"${(d.unitIds || []).includes(u.id) ? " checked" : ""}> ${esc(u.nom)}</label>`).join("")}</div>
-        <span class="hint">Cochez une ou plusieurs ${W.many}. Aucune case cochée = toutes les ${W.many} (campagne générale). Chaque personne de la liste doit appartenir à une ${W.one} cochée ; au questionnaire, seules ces ${W.many} sont proposées.</span></fieldset></section>
+        <span class="hint">Cochez une ou plusieurs ${W.many}. Aucune case cochée = toutes les ${W.many} (campagne générale). Au questionnaire, chaque personne choisit sa ${W.one} parmi celles cochées.</span></fieldset></section>
       <section class="card section-card"><h3>Personnes à évaluer</h3>
-        <p class="small muted" style="margin-top:0">Une personne par ligne : <code>nom ; prénom ; e-mail professionnel ; téléphone ; ${E.UNIT_WORD[c.type].one}</code>. Le téléphone est obligatoire (appel d'entretien). Cette liste sert au suivi et aux relances ; elle ne limite pas l'accès.</p>
-        <label class="field"><span>Liste <span class="req">*</span></span><textarea name="liste" rows="8">${esc(d.liste)}</textarea></label>
-        <div class="actions" style="margin-top:.5rem"><label class="btn sm ghost">Importer un fichier (.csv)<input type="file" accept=".csv,.txt" data-import-list hidden></label><button type="button" class="btn sm ghost" data-act="list-check">Vérifier la liste</button></div>
-        ${parsed ? `<div class="banner ${parsed.errors.length ? "warn" : "ok"}" style="margin-top:.7rem">${parsed.rows.length} personne${parsed.rows.length > 1 ? "s" : ""} valide${parsed.rows.length > 1 ? "s" : ""}${parsed.errors.length ? `, ${plural(parsed.errors.length, "erreur")} :<ul>${parsed.errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "."}</div>` : ""}
+        <p class="small muted" style="margin-top:0">Une ligne par personne <span class="req">*</span> : nom, prénom, e-mail professionnel, téléphone (obligatoire, pour l'appel d'entretien). La ${W.one} n'est pas demandée ici : la personne la choisit au questionnaire. Cette liste sert au suivi et aux relances ; elle ne limite pas l'accès.</p>
+        ${listBox({ kind: "invitees", rows: d.inviteeRows, cols: CRUD_COLS.invitees(), caption: "Personnes à évaluer", client: c.id,
+          saveLabel: "Enregistrer la liste",
+          hint: "Le modèle contient l'en-tête et deux lignes fictives à remplacer.",
+          msg: !parsed && d.importMsg ? d.importMsg : parsed ? { kind: parsed.errors.length || !parsed.rows.length ? "warn" : "ok", html: `${parsed.errors.length || !parsed.rows.length ? "Liste à corriger : " : "Liste enregistrée : "}${parsed.rows.length} personne${parsed.rows.length > 1 ? "s" : ""} valide${parsed.rows.length > 1 ? "s" : ""}${parsed.errors.length ? `, ${plural(parsed.errors.length, "erreur")} :<ul>${parsed.errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "."}` } : null })}
       </section>
       ${psySection}
       <div class="form-actions"><button type="button" class="btn ghost" data-act="nav" data-screen="campaigns" data-client="${c.id}">Annuler</button><button class="btn" type="submit">Créer la campagne</button></div>
     </form>`;
   }
-  function readCampaignForm(form) { const fd = new FormData(form), d = S.ui.kd; ["nom", "test", "start", "end", "liste"].forEach((k) => { d[k] = fd.get(k); }); d.psychologueIds = fd.getAll("psychologueIds"); d.unitIds = fd.getAll("unitIds"); }
+  function readCampaignForm(form) { const fd = new FormData(form), d = S.ui.kd; ["nom", "test", "start", "end"].forEach((k) => { d[k] = fd.get(k); }); d.psychologueIds = fd.getAll("psychologueIds"); d.unitIds = fd.getAll("unitIds"); d.inviteeRows = readCrud(form, "invitees", d.inviteeRows); }
   function psyAssignModal(k, error = "") {
     const psys = S.db.accounts.filter((x) => x.role === "PSYCHOLOGUE" && (x.active || k.psychologueIds.includes(x.id)));
     return `<h2>Psychologues de la campagne</h2><p class="muted" style="margin-top:0">${esc(k.nom)} · ${esc(client(k.clientId).nom)}</p>
@@ -689,7 +756,7 @@
       : a.role === "SUP_SECONDAIRE" ? "Effectif de vos régions à la date de la campagne" : "Effectif global à la date de la campagne";
     const part = `<div class="particip">
       <div class="card"><div class="v">${p.effectif ?? "—"}</div><div class="l">${effLabel}${p.effectif == null ? (f.campaignId ? ` (effectif non saisi pour ${f.unitId ? `cette ${W.one}` : `ces ${W.many}`} à cette date)` : " (choisir une campagne)") : ""}</div></div>
-      <div class="card"><div class="v">${p.selectionnes}</div><div class="l">Personnes sélectionnées</div></div>
+      <div class="card"><div class="v">${p.selectionnes ?? "—"}</div><div class="l">Personnes sélectionnées${p.selectionnes == null ? ` (la liste n'est pas répartie par ${W.one})` : ""}</div></div>
       <div class="card"><div class="v">${p.repondu}${p.taux != null ? ` <span class="small muted">(${String(p.taux).replace(".", ",")} % de l'effectif)</span>` : ""}</div><div class="l">Personnes ayant répondu</div></div>
       <div class="card"><div class="v">${p.horsListe}</div><div class="l">dont hors liste</div></div></div>`;
     if (d.masked) { return filters + part + `<div class="card masked-card"><h3>Statistiques masquées</h3><p class="muted">Moins de ${E.SEUIL_ANONYMAT} réponses pour cette sélection : les résultats ne sont pas affichés, pour qu'aucune personne ne puisse être reconnue.</p></div>`; }
@@ -705,8 +772,10 @@
       return `<div class="donut-wrap"><svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Répartition des profils">${segs}<text x="70" y="78" text-anchor="middle" font-family="Bebas Neue, Impact" font-size="28" fill="#002C4C">${K.bilans}</text></svg>
         <ul class="legend">${E.ZONES.map((z) => `<li><span><span class="sw s-${z}"></span>${E.ZONE[z].libelle}</span><strong>${K[z]}</strong><span class="muted">${Math.round((K[z] / tot) * 100)} %</span></li>`).join("")}</ul></div>`;
     })();
-    const dims = `<div class="dims">${d.dims.map((x) => `<div class="dim"><span>${esc(x.label)}${x.source ? ` <span class="muted small">(${x.source})</span>` : ""}</span><div class="bar"><span style="width:${x.moyenne}%"></span></div><span class="val">${x.moyenne}</span></div>`).join("")}
-      <p class="small muted" style="margin:.5rem 0 0">Bien-être et vécu au travail : plus c'est haut, mieux c'est. Stress, épuisement et signaux d'alerte : plus c'est bas, mieux c'est.</p></div>`;
+    /* v1.8.1 : jauges de moyenne pour A à D ; la partie E (signaux d'alerte) a son propre bloc de répartition, en bas. */
+    const dims = `<div class="dims">${d.dims.filter((x) => x.key !== "E").map((x) => dimGauge(x)).join("")}
+      ${alertBlock(d.dims.find((x) => x.key === "E"))}
+      <p class="small muted dims-note">Bien-être et vécu au travail : plus c'est haut, mieux c'est. Stress et épuisement : plus c'est bas. Signaux d'alerte : rouge = signal fort.</p></div>`;
     /* « Ce que disent les réponses » (v1.6) : part des bilans ayant donné une des réponses les plus défavorables (1 sur 3 choix, 2 à partir de 4), question par question. */
     const pk = S.ui.dashPart || "A", sec = E.SECTIONS.find((x) => x.key === pk), its = d.items.filter((x) => x.part === pk);
     const sameLabels = its.every((x) => x.defavLabels.join("|") === its[0].defavLabels.join("|"));
@@ -1151,8 +1220,49 @@
     "account-pwd"(el) { const x = E.byId(S.db.accounts, el.dataset.id); pushMail(x.email, E.resendPassword(S.db, me(), x.id, S.now)); toast("Mot de passe temporaire renvoyé."); render(); },
     "account-toggle"(el) { attempt(() => { const x = E.byId(S.db.accounts, el.dataset.id); E.setAccountActive(S.db, me(), x.id, !x.active, S.now); toast(x.active ? "Compte réactivé." : "Compte désactivé."); }); render(); },
     "delay-save"(el) { attempt(() => { E.setDelay(S.db, me(), el.dataset.client, el.dataset.unit, $(`#delay-${el.dataset.unit}`).value, S.now); toast("Délai enregistré (s'applique aux prochains tests terminés)."); }); render(); },
-    "list-sample"(el) { readCampaignForm($('[data-form="campaign"]')); S.ui.kd.liste = sampleList(client(el.dataset.client), S.ui.kd.unitIds || []); S.ui.kd.checked = true; render(); },
-    "list-check"() { readCampaignForm($('[data-form="campaign"]')); S.ui.kd.checked = true; render(); },
+    "list-sample"(el) { readCampaignForm($('[data-form="campaign"]')); S.ui.kd.inviteeRows = appendRows(S.ui.kd.inviteeRows, sampleList(client(el.dataset.client))); S.ui.kd.checked = true; render(); },
+    /** v1.8 : tableau CRUD des listes. Ajout d'une ligne vide (focus sur son 1er champ) ; suppression d'une ligne non enregistrée. */
+    "crud-add"(el) {
+      const kind = el.dataset.kind, d = crudDraft(kind);
+      d[kind === "units" ? "unitRows" : "inviteeRows"].push(emptyRow(kind));
+      render(); const ins = document.querySelectorAll(`[data-list="${kind}"] tbody tr:last-child input`); if (ins[0]) { ins[0].focus(); }
+    },
+    "crud-del"(el) {
+      const kind = el.dataset.kind, d = crudDraft(kind), key = kind === "units" ? "unitRows" : "inviteeRows";
+      d[key].splice(Number(el.dataset.i), 1);
+      if (kind === "units") { d.unitsMsg = null; } else { d.checked = false; d.importMsg = null; }
+      render();
+    },
+    "list-check"() { ACT["list-save"]({ dataset: { kind: "invitees" } }); },
+    /** v1.7 : enregistre la liste à partir de la zone de saisie. Directions d'un client existant : ajoutées tout de suite ; sinon, liste contrôlée et retenue pour la suite du formulaire. */
+    "list-save"(el) {
+      if (el.dataset.kind === "invitees") {
+        readCampaignForm($('[data-form="campaign"]')); const d = S.ui.kd; d.checked = true; d.importMsg = null;
+        render(); return;
+      }
+      readClientForm($('[data-form="client"]'));
+      const d = S.ui.cf, existing = d.id ? client(d.id) : null, type = existing ? existing.type : d.type, W = E.UNIT_WORD[type];
+      const p = E.checkUnitRows(d.unitRows, type, existing ? existing.units.map((u) => u.nom) : []);
+      const badge = (u) => `<span class="badge plain info">${esc(u.nom)}${u.effectif != null ? ` · ${u.effectif}` : ""}</span>`;
+      if (!p.units.length && !p.errors.length) { d.unitsMsg = { kind: "err", html: `Le tableau est vide : ajoutez ou importez des ${W.many}.` }; render(); return; }
+      if (p.errors.length) { d.unitsMsg = { kind: "warn", html: `Liste à corriger :<ul>${p.errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` }; render(); return; }
+      if (existing) {
+        addUnits(existing, p.units, d);
+        log(`Ajout de ${plural(p.units.length, W.one)}`, existing.nom, existing.id);
+        d.unitRows = [emptyRow("units")];
+        d.unitsMsg = { kind: "ok", html: `${plural(p.units.length, W.one)} ajoutée${p.units.length > 1 ? "s" : ""} : ${p.units.map(badge).join(" ")}` };
+      } else {
+        d.unitRows = p.units.map((u) => ({ nom: u.nom, effectif: u.effectif == null ? "" : String(u.effectif) }));
+        d.unitsMsg = { kind: "ok", html: `Liste enregistrée : ${p.units.map(badge).join(" ")}. Elle sera créée avec le client.` };
+      }
+      render();
+    },
+    "list-template"(el) {
+      if (el.dataset.kind === "invitees") { const c = client(el.dataset.client); download("modele-participants.csv", E.listTemplate("invitees", c.type, c)); return; }
+      const f = $('[data-form="client"]'); if (f) { readClientForm(f); }
+      const d = S.ui.cf, type = d.id ? client(d.id).type : d.type;
+      download(`modele-${type === "M" ? "regions" : "directions"}.csv`, E.listTemplate("units", type));
+    },
     "dash-export"() {
       const a = me(), clientId = a.role === "ADMIN_YODAN" ? camp(S.params.campaignId).clientId : a.clientId;
       const d = E.dashboard(S.db, a, { ...S.ui.dash, clientId }, S.now);
@@ -1243,7 +1353,7 @@
     "part-otp"(fd) {
       if (String(fd.get("code")).trim() !== S.part.otp) { S.part.error = "Code incorrect ou expiré."; return render(); }
       const k = camp(S.part.campaignId), inv = S.db.invitees.find((i) => i.campaignId === k.id && i.email === S.part.email.toLowerCase());
-      if (inv) { Object.assign(S.part.profile, { nom: inv.nom, prenom: inv.prenom, tel: inv.tel, unitId: inv.unitId }); }
+      if (inv) { Object.assign(S.part.profile, { nom: inv.nom, prenom: inv.prenom, tel: inv.tel }); } /* v1.8 : la direction / région n'est pas pré-remplie (absente de la liste). */
       S.part.step = "consent"; S.part.error = null; render();
     },
     "part-consent"(fd) {
@@ -1277,9 +1387,9 @@
     client(fd, form) {
       readClientForm(form);
       const d = S.ui.cf, existing = d.id ? client(d.id) : null;
-      const newUnits = String(d.unitsText || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-      const allUnits = existing ? [...existing.units.map((u) => u.nom), ...newUnits] : newUnits;
-      d.errors = E.clientErrors(S.db, { ...d, units: allUnits });
+      const pu = E.checkUnitRows(d.unitRows, existing ? existing.type : d.type, existing ? existing.units.map((u) => u.nom) : []), newUnits = pu.units;
+      const allUnits = [...(existing ? existing.units.map((u) => u.nom) : []), ...newUnits.map((u) => u.nom)];
+      d.errors = [...E.clientErrors(S.db, { ...d, units: allUnits }), ...pu.errors];
       if (!d.effectifDate) { d.errors.push("Indiquez la date de l'effectif."); }
       if (d.errors.length) { render(); window.scrollTo(0, 0); return; }
       const theme = d.theme && d.theme.toLowerCase() !== "#296da8" ? d.theme : "";
@@ -1293,7 +1403,7 @@
           u.effectifs = (u.effectifs || []).filter((e) => e.date !== d.effectifDate);
           u.effectifs.push({ date: d.effectifDate, valeur: Number(raw) }); u.effectifs.sort((x, y) => E.day(x.date) - E.day(y.date));
         });
-        newUnits.forEach((n, i) => existing.units.push({ id: `${existing.id}-${existing.units.length + 1 + i}`, nom: n, delayDays: existing.type === "M" ? 7 : null, effectifs: [] }));
+        addUnits(existing, newUnits, d);
         const last = existing.effectifs[existing.effectifs.length - 1];
         if (Number(d.effectif) !== last.valeur) { existing.effectifs = existing.effectifs.filter((e) => e.date !== d.effectifDate); existing.effectifs.push({ date: d.effectifDate, valeur: Number(d.effectif) }); existing.effectifs.sort((x, y) => E.day(x.date) - E.day(y.date)); }
         log("Configuration du client", existing.nom, existing.id);
@@ -1303,7 +1413,7 @@
         S.db.seq.client += 1;
         const id = "C" + (S.db.seq.client);
         const c = { id, nom: d.nom.trim(), type: d.type, emailPro: (d.emailPro || "").trim().toLowerCase(), secteur: d.secteur, tests: d.tests, effectifs: [{ date: d.effectifDate, valeur: Number(d.effectif) }],
-          units: newUnits.map((n, i) => ({ id: `${id}-${i + 1}`, nom: n, delayDays: d.type === "M" ? 7 : null, effectifs: [] })), options: { supCreeCampagnes: !!d.options.supCreeCampagnes }, theme, logo: d.logo || "", active: true, createdAt: S.now };
+          units: newUnits.map((u, i) => ({ id: `${id}-${i + 1}`, nom: u.nom, delayDays: d.type === "M" ? 7 : null, effectifs: u.effectif == null ? [] : [{ date: d.effectifDate, valeur: u.effectif }] })), options: { supCreeCampagnes: !!d.options.supCreeCampagnes }, theme, logo: d.logo || "", active: true, createdAt: S.now };
         S.db.clients.push(c);
         log("Création de client", c.nom, c.id);
         const acc = E.saveAccount(S.db, me(), { clientId: id, nom: d.compteNom, email: d.compteEmail, role: d.type === "E" ? "SUP_PRINCIPAL" : "ADMIN_MUTUELLE", units: [] }, S.now);
@@ -1324,7 +1434,7 @@
       readCampaignForm(form);
       const d = S.ui.kd;
       try {
-        const k = E.createCampaign(S.db, me(), { ...d, clientId: S.params.clientId }, S.now);
+        const k = E.createCampaign(S.db, me(), { ...d, invitees: d.inviteeRows, clientId: S.params.clientId }, S.now);
         S.ui.kd = null;
         if (me().role === "ADMIN_YODAN") { go("campaign", { campaignId: k.id }); } else { go("campaigns"); S.flash = { html: "Campagne créée. Yodan va attribuer les psychologues." }; render(); }
         openModal(qrModal(k, true));
@@ -1417,10 +1527,29 @@
       if (el.matches("[data-ante-none]") && el.checked) { el.form.querySelectorAll("[data-ante]").forEach((x) => { x.checked = false; }); return; }
       if (el.matches("[data-ante]") && el.checked) { el.form.querySelector("[data-ante-none]").checked = false; return; }
       if (el.matches("[data-logo-input]")) { return readLogo(el); }
-      if (el.matches("[data-import-units]")) { return readText(el, (t) => { readClientForm(el.form); S.ui.cf.unitsText = [S.ui.cf.unitsText, t].filter(Boolean).join("\n"); render(); }); }
-      if (el.matches("[data-import-list]")) { return readText(el, (t) => { readCampaignForm(el.form); S.ui.kd.liste = t; S.ui.kd.checked = true; render(); }); }
+      if (el.matches("[data-import-units]")) { return readText(el, (t) => { readClientForm(el.form); const d = S.ui.cf, add = E.unitRowsFromText(t, d.id ? client(d.id).type : d.type); Object.assign(d, { unitRows: appendRows(d.unitRows, add), unitsMsg: { kind: "", html: `${plural(add.length, "ligne importée", "lignes importées")} dans le tableau : relisez-les puis cliquez « Enregistrer ».` } }); render(); }); }
+      if (el.matches("[data-import-list]")) { return readText(el, (t) => { readCampaignForm(el.form); const d = S.ui.kd, add = E.inviteeRowsFromText(t); Object.assign(d, { inviteeRows: appendRows(d.inviteeRows, add), checked: false, importMsg: { kind: "", html: `${plural(add.length, "ligne importée", "lignes importées")} dans le tableau : relisez-les puis cliquez « Enregistrer la liste ».` } }); render(); }); }
     });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.modal) { closeModal(); } });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && S.modal) { closeModal(); }
+      /* Tableau CRUD (v1.8) : Entrée dans une cellule ne soumet pas tout le formulaire (création de campagne / client). */
+      if (e.key === "Enter" && e.target.matches(".crud input")) { e.preventDefault(); }
+    });
+  }
+  /** v1.7 : l'import s'ajoute à la suite de la saisie (la zone sert de prévisualisation et reste modifiable). */
+  /** Brouillon qui porte le tableau `kind` (fiche client ou création de campagne), relu depuis le formulaire. */
+  function crudDraft(kind) {
+    if (kind === "units") { readClientForm($('[data-form="client"]')); return S.ui.cf; }
+    readCampaignForm($('[data-form="campaign"]')); return S.ui.kd;
+  }
+  /** Ajoute des directions / régions contrôlées à un client existant ; leur effectif (s'il est saisi) est daté comme l'effectif global. */
+  function addUnits(c, units, d) {
+    const date = d.effectifDate || E.isoDate(S.now);
+    units.forEach((u) => {
+      const id = `${c.id}-${c.units.length + 1}`;
+      c.units.push({ id, nom: u.nom, delayDays: c.type === "M" ? 7 : null, effectifs: u.effectif == null ? [] : [{ date, valeur: u.effectif }] });
+      d.unitEffectifs = d.unitEffectifs || {}; d.unitEffectifs[id] = u.effectif == null ? "" : String(u.effectif);
+    });
   }
   function readText(input, cb) { const f = input.files[0]; if (!f) { return; } const rd = new FileReader(); rd.onload = () => cb(String(rd.result)); rd.readAsText(f); }
   function readLogo(input) {
@@ -1486,7 +1615,7 @@
       items.push("Vue du salarié qui a cliqué le lien de l'e-mail. Le code est dans la boîte mail simulée. Pour voir l'expiration : revenez au psychologue, faites « +1 jour » (24 h), puis rouvrez le même lien ; ou renvoyez le rapport : l'ancien lien est « remplacé ».");
     }
     if (S.mode === "app") {
-      if (S.screen === "campaignForm") { items.push(`Liste des personnes : ${link("list-sample", "insérer un exemple", { client: S.params.clientId })} (il respecte les ${E.UNIT_WORD[client(S.params.clientId).type].many} cochées). Cochez des cases dans « Cible » puis vérifiez la liste : une personne hors cible est refusée.`); }
+      if (S.screen === "campaignForm") { items.push(`Liste des personnes : ${link("list-sample", "insérer un exemple", { client: S.params.clientId })} (6 lignes fictives ajoutées au tableau). La ${E.UNIT_WORD[client(S.params.clientId).type].one} n'est plus dans la liste : la personne la choisit au questionnaire, parmi celles cochées dans « Cible ».`); }
       if (S.screen === "validation" || S.screen === "detail") { items.push("« +1 jour » (barre du haut) fait courir les délais Mutuelle, qui démarrent à la validation de l'avis : décision appliquée à l'échéance, puis « délai dépassé de X jours » sans décision."); }
       if (S.screen === "validation") { items.push("Pour voir le verrou de séquence : filtre « État : Entretien en attente » (boutons grisés), puis validez l'avis du dossier en vous connectant comme psychologue (sélecteur Rôle / compte)."); }
       if (S.screen === "detail" && me().role !== "ADMIN_YODAN") { items.push("Médecin-conseil et superviseur secondaire voient l'identifiant (P-XXXXX), le rapport du test et l'avis du psychologue ; jamais le nom, les coordonnées ni le rapport d'entretien."); }

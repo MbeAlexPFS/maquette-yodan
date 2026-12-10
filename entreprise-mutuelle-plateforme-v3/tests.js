@@ -322,7 +322,7 @@ function runTests() {
     const f = { campaignId: k.id, clientId: "C1" };
     const d0 = E.dashboard(db, admin, f, NOW), rows0 = E.participantRows(db, admin, k.id, NOW).length;
     const inv = db.invitees.find((i) => i.campaignId === k.id && !db.responses.some((r) => r.inviteeId === i.id));
-    const r = E.submitResponse(db, k.id, { ...profile(inv.unitId), email: inv.email.toUpperCase(), answers: P.ROUGE }, NOW + H);
+    const r = E.submitResponse(db, k.id, { ...profile(E.campaignUnitIds(db, k)[0]), email: inv.email.toUpperCase(), answers: P.ROUGE }, NOW + H);
     const T = NOW + 2 * H;
     const d1 = E.dashboard(db, admin, f, T);
     eq([d1.kpis.bilans, d1.kpis.ROUGE, d1.participation.repondu], [d0.kpis.bilans + 1, d0.kpis.ROUGE + 1, d0.participation.repondu + 1], "tableau de bord");
@@ -333,7 +333,7 @@ function runTests() {
     assert(!E.careRows(db, admin, T).some((x) => x.responseId === r.id), "pas encore à prendre en charge");
     interview(db, r, T + H);
     eq(E.careRows(db, admin, T + H).filter((x) => x.responseId === r.id).length, 1, "À prendre en charge après l'avis, une seule fois");
-    throws(() => E.submitResponse(db, k.id, { ...profile(inv.unitId), email: inv.email, answers: P.VERT }, T), "seconde réponse refusée");
+    throws(() => E.submitResponse(db, k.id, { ...profile(E.campaignUnitIds(db, k)[0]), email: inv.email, answers: P.VERT }, T), "seconde réponse refusée");
     eq(E.dashboard(db, sp, f, T).kpis.bilans, d1.kpis.bilans, "même total pour le superviseur principal");
   });
   test("Parcours · consentements : transmission de l'avis obligatoire pour une Mutuelle, pas demandée pour une Entreprise", (db) => {
@@ -637,13 +637,14 @@ function runTests() {
   });
 
   /* ---------- Saisie ---------- */
-  test("Import · liste de campagne : téléphone obligatoire, domaine, région connue, doublons ; en-tête ignoré", (db) => {
+  test("Import · liste de campagne : téléphone obligatoire, domaine, doublons ; en-tête ignoré ; colonne direction d'un ancien fichier ignorée (v1.8)", (db) => {
     const txt = ["nom;prénom;e-mail;téléphone;direction", "Kouassi;Awa;awa.k@alpha.exemple.test;07 00 11 22 33;Production", "Traoré;Yao;yao@autre.exemple.test;07 00 11 22 34;Production",
       "Bamba;Mariam;mariam@alpha.exemple.test;;Production", "Diallo;Serge;serge@alpha.exemple.test;07 00 11 22 35;Marketing", "Aka;Esther;awa.k@alpha.exemple.test;07 00 11 22 36;Finances"].join("\n");
     const p = E.parseInviteeList(db, "C1", txt);
-    eq(p.rows.length, 1, "une seule ligne valide");
-    eq(p.errors.length, 4, "quatre erreurs");
-    assert(p.errors[0].startsWith("Ligne 3") && /domaine|alpha/.test(p.errors[0]), "erreur de domaine numérotée");
+    eq(p.rows.map((r) => r.nom), ["Kouassi", "Diallo"], "deux lignes valides (direction inconnue ignorée : elle n'est plus lue)");
+    eq(p.errors.length, 3, "trois erreurs : domaine, téléphone, doublon");
+    assert(p.rows.every((r) => !("unitId" in r)), "aucune direction portée par la liste");
+    assert(p.errors[0].startsWith("Ligne 2") && /domaine|alpha/.test(p.errors[0]), "erreur de domaine numérotée (ligne du tableau, en-tête non comptée)");
     throws(() => E.createCampaign(db, acc(db, "ADMIN_YODAN"), { clientId: "C1", nom: "Test", test: "BSPA", start: "2026-12-01", end: "2026-11-01", liste: txt, psychologueIds: [acc(db, "PSYCHOLOGUE").id] }, NOW), "dates inversées et liste invalide refusées");
   });
   test("Fiche client · champs obligatoires, doublon de direction, e-mail du compte principal unique", (db) => {
@@ -743,23 +744,22 @@ function runTests() {
       });
     });
   });
-  test("Ciblage · campagne ciblée : directions connues, liste limitée à la cible, questionnaire limité à la cible ; aucune case = toutes", (db) => {
+  test("Ciblage · campagne ciblée : directions connues, liste sans direction (v1.8), questionnaire limité à la cible ; aucune case = toutes", (db) => {
     const admin = acc(db, "ADMIN_YODAN"), psy = db.accounts.find((a) => a.role === "PSYCHOLOGUE" && a.active);
-    const head = "nom;prénom;e-mail;téléphone;direction\n";
+    const head = "nom;prénom;e-mail;téléphone\n";
     const base = { clientId: "C1", nom: "Ciblée", test: "BSPA", start: "2026-12-01", end: "2026-12-20", psychologueIds: [psy.id] };
-    const ok = head + "Kouassi;Awa;awa.cible@alpha.exemple.test;07 00 11 22 33;Production\nBamba;Yao;yao.cible@alpha.exemple.test;07 00 11 22 34;Logistique";
+    const ok = head + "Kouassi;Awa;awa.cible@alpha.exemple.test;07 00 11 22 33\nBamba;Yao;yao.cible@alpha.exemple.test;07 00 11 22 34";
     const k = E.createCampaign(db, admin, { ...base, liste: ok, unitIds: ["D2", "D3", "D2"] }, NOW);
     eq(k.unitIds, ["D2", "D3"], "cible enregistrée sans doublon");
     eq(E.campaignUnitIds(db, k), ["D2", "D3"], "directions de la campagne");
-    const p = E.parseInviteeList(db, "C1", head + "Diallo;Serge;serge.c@alpha.exemple.test;07 00 11 22 35;Finances", ["D2", "D3"]);
-    assert(p.errors.length === 1 && p.errors[0].includes("hors de la cible"), "personne hors cible refusée");
+    eq(db.invitees.filter((i) => i.campaignId === k.id).length, 2, "liste enregistrée sans direction");
     throws(() => E.createCampaign(db, admin, { ...base, liste: ok, unitIds: ["R1"] }, NOW), "direction d'un autre client refusée");
     assert(E.profileErrors(db, k, profile("D5")).length, "questionnaire : direction hors cible refusée");
     eq(E.profileErrors(db, k, profile("D3")), [], "questionnaire : direction ciblée acceptée");
     const g = E.createCampaign(db, admin, { ...base, nom: "Générale", liste: ok.replace(/cible/g, "gen") }, NOW);
     eq([g.unitIds, E.campaignUnitIds(db, g).length], [[], E.byId(db.clients, "C1").units.length], "aucune case = toutes les directions");
     assert(db.campaigns.every((x) => Array.isArray(x.unitIds)), "chaque campagne a une cible (éventuellement vide)");
-    db.invitees.forEach((i) => { const kk = E.campaignOf(db, i); assert(E.campaignUnitIds(db, kk).includes(i.unitId), `${i.pseudo} : invité hors cible`); });
+    db.invitees.forEach((i) => assert(!("unitId" in i), `${i.pseudo} : la liste ne porte plus de direction (v1.8)`));
     db.responses.forEach((r) => assert(E.campaignUnitIds(db, E.campaignOf(db, r)).includes(r.unitId), `${r.pseudo} : réponse hors cible`));
   });
   test("Option · superviseur principal : campagnes seulement si l'option est activée, pour son client, jamais de psychologue ; sans option, refus et pas d'écran", (db) => {
@@ -949,6 +949,195 @@ function runTests() {
     eq(E.campaignEndAction(db, acc(db, "ASSISTANTE_SOCIALE", "C2"), k("K1"), NOW), null, "assistante sociale, autre client");
     eq(E.campaignEndAction(db, acc(db, "SUP_PRINCIPAL", "C2"), k("K4"), NOW), null, "superviseur sans option");
     eq(E.campaignEndAction(db, admin, k("K3"), E.day("2026-12-12")), "Rouvrir", "K3 le lendemain de sa fin");
+  });
+
+  /* ---------- v1.7 : jauges des dimensions graduées par seuils ---------- */
+  test("Jauges · zones = moteur BSPA (bspa_core.py / BspaScorer.php) : pour chaque bilan, la zone de son score brut redonne la zone de la dimension (E hors item à 2)", (db) => {
+    db.responses.forEach((r) => ["A", "B", "C", "D", "E"].forEach((k) => {
+      if (k === "E" && r.result.signalFort && r.result.dims.E.brut < 4) { return; }
+      eq(E.dimZone(k, r.result.dims[k].brut), r.result.dims[k].zone, `${r.pseudo} / ${k}`);
+    }));
+  });
+  test("Jauges · cas limites du moteur (lectures « Bon / Modéré / Préoccupant ») et moyennes non entières", () => {
+    const cases = [
+      ["A", 17, "VERT"], ["A", 16.9, "ORANGE"], ["A", 12.75, "ORANGE"], ["A", 12.7, "ROUGE"], ["A", 0, "ROUGE"], ["A", 25, "VERT"],
+      ["B", 7, "VERT"], ["B", 7.5, "ORANGE"], ["B", 11, "ORANGE"], ["B", 11.2, "ROUGE"],
+      ["C", 8, "VERT"], ["C", 8.1, "ORANGE"], ["C", 14, "ORANGE"], ["C", 14.1, "ROUGE"],
+      ["D", 20, "VERT"], ["D", 19.9, "ORANGE"], ["D", 13, "ORANGE"], ["D", 12.9, "ROUGE"],
+      ["E", 1, "VERT"], ["E", 1.5, "ORANGE"], ["E", 3.9, "ORANGE"], ["E", 4, "ROUGE"]];
+    cases.forEach(([k, v, z]) => eq(E.dimZone(k, v), z, `${k} brut ${v}`));
+    eq([E.DIM_ZONE_LIB.VERT, E.DIM_ZONE_LIB.ORANGE, E.DIM_ZONE_LIB.ROUGE], ["Bon", "Modéré", "Préoccupant"], "libellés du moteur");
+    E.DIMS.forEach((d) => {
+      const b = E.dimBands(d.key), [mn, mx] = E.DIM_ECHELLE[d.key], brut = (s100) => mn + (s100 / 100) * (mx - mn);
+      eq([b[0].from, b[2].to, b[0].to === b[1].from && b[1].to === b[2].from], [0, 100, true], `${d.key} : bandes contiguës`);
+      b.forEach((x) => eq(E.dimZone(d.key, brut((x.from + x.to) / 2)), x.zone, `${d.key} : couleur de la bande ${x.zone}`));
+      eq(b[0].zone, d.positive ? "ROUGE" : "VERT", `${d.key} : sens de lecture`);
+      assert(E.DIM_LECTURE[d.key], `${d.key} : lecture du moteur`);
+    });
+  });
+  test("Jauges · tableau de bord : zone = moteur appliqué au score brut moyen ; moyenne sur 100 cohérente ; même zone dans l'export", (db) => {
+    const admin = acc(db, "ADMIN_YODAN");
+    db.clients.forEach((c) => {
+      const d = E.dashboard(db, admin, { clientId: c.id }, NOW);
+      if (d.masked) { return; }
+      d.dims.forEach((x) => {
+        if (!d.kpis.bilans) { eq([x.zone, x.brutMoyen, x.moyenne], [null, null, null], `${c.nom} / ${x.label} : aucun bilan ⇒ ni zone ni moyenne`); return; }
+        const [mn, mx] = E.DIM_ECHELLE[x.key];
+        assert(Math.abs(x.moyenne - ((x.brutMoyen - mn) / (mx - mn)) * 100) <= 0.5 + 1e-9, `${c.nom} / ${x.label} : moyenne sur 100 ≠ score brut moyen`);
+        /* v1.8 : toutes les parties, E compris, en jauge de la moyenne ; le signal fort se lit dans la répartition par zone. */
+        eq(x.zone, E.dimZone(x.key, x.brutMoyen), `${c.nom} / ${x.label} (brut moyen ${x.brutMoyen.toFixed(2)})`);
+        if (x.key === "E") { assert(!E.dashboardCsv(d).includes(`${x.label} (moyenne sur 100)`), `${c.nom} / signaux d'alerte : pas de moyenne dans l'export (v1.8.1)`); }
+        else { assert(E.dashboardCsv(d).includes(`${x.label} (moyenne sur 100);${x.moyenne};${E.DIM_ZONE_LIB[x.zone]}`), `${c.nom} / ${x.label} : export`); }
+      });
+    });
+  });
+  test("Jauges · répartition par zone : nombres = bilans des chiffres clés, pourcentages arrondis comme l'anneau (total 100 ± 1), cohérents avec les profils des bilans", (db) => {
+    const admin = acc(db, "ADMIN_YODAN");
+    db.clients.forEach((c) => db.campaigns.filter((k) => k.clientId === c.id).forEach((k) => {
+      const d = E.dashboard(db, admin, { clientId: c.id, campaignId: k.id }, NOW);
+      if (d.masked) { return; }
+      const list = db.responses.filter((r) => r.campaignId === k.id && r.completedAt <= NOW);
+      d.dims.forEach((x) => {
+        const R = x.repartition, tot = E.ZONES.reduce((s2, z) => s2 + R[z].n, 0);
+        eq(tot, d.kpis.bilans, `${k.nom} / ${x.label} : total = bilans`);
+        E.ZONES.forEach((z) => eq(R[z].pct, tot ? Math.round((R[z].n / tot) * 100) : 0, `${k.nom} / ${x.label} / ${z} : pourcentage (0 bilan ⇒ 0 %)`));
+        if (tot) { assert(Math.abs(E.ZONES.reduce((s2, z) => s2 + R[z].pct, 0) - 100) <= 1, `${k.nom} / ${x.label} : total des pourcentages`); }
+        if (list.length === tot) { E.ZONES.forEach((z) => eq(R[z].n, list.filter((r) => r.result.dims[x.key].zone === z).length, `${k.nom} / ${x.label} / ${z}`)); }
+        if (x.key === "E" && list.length === tot) { eq(R.ROUGE.n, list.filter((r) => r.result.signalFort).length, `${k.nom} / E : rouge = signal fort`); }
+        E.ZONES.forEach((z) => assert(E.dashboardCsv(d).includes(`${x.label};`) && R[z].pct >= 0 && R[z].pct <= 100, `${k.nom} / ${x.label} : export`));
+      });
+    }));
+  });
+  test("Jauges · répartition masquée avec le reste sous le seuil d'anonymat (moins de 5 bilans)", (db) => {
+    let vus = 0;
+    db.clients.forEach((c) => {
+      const sp = acc(db, "SUP_PRINCIPAL", c.id) || acc(db, "ASSISTANTE_SOCIALE", c.id);
+      if (!sp) { return; }
+      db.campaigns.filter((k) => k.clientId === c.id).forEach((k) => [null, ...c.units.map((u) => u.id)].forEach((unitId) => {
+        const d = E.dashboard(db, sp, { campaignId: k.id, ...(unitId ? { unitId } : {}) }, NOW);
+        if (!d.masked) { return; }
+        vus += 1;
+        assert(!d.dims && !E.dashboardCsv(d).includes("(bilans)"), `${k.nom} / ${unitId || "tout"} : répartition exposée sous le seuil`);
+      }));
+    });
+    assert(vus > 0, "aucune sélection de moins de 5 bilans dans les données fictives : cas non testé");
+  });
+
+  /* ---------- v1.7 : listes de configuration ; v1.8 : tableau CRUD, directions (nom, effectif), participants sans direction ---------- */
+  test("Listes · directions / régions (nom, effectif) : modèle relu, en-têtes ignorées, doublons, valeurs existantes et effectif invalide refusés, liste vide", () => {
+    ["E", "M"].forEach((type) => {
+      const W = E.UNIT_WORD[type], tpl = E.listTemplate("units", type);
+      eq(tpl.split(/\r?\n/)[0], `${W.one};effectif`, `${type} : en-tête du modèle`);
+      eq(E.parseUnitList(tpl, type), { units: [1, 2, 3].map((n) => ({ nom: `${W.One} exemple ${n}`, effectif: 10 * n })), errors: [] }, `${type} : modèle relu`);
+      eq(E.parseUnitList(`${W.One} saisie;5\n${tpl}`, type).units.map((u) => u.nom), [`${W.One} saisie`, ...[1, 2, 3].map((n) => `${W.One} exemple ${n}`)], `${type} : import ajouté après une saisie (en-tête au milieu ignorée)`);
+    });
+    eq(E.checkUnitRows([{ nom: "Finance", effectif: "" }, { nom: "", effectif: "" }, { nom: "  RH  ", effectif: " 12 " }], "E").units, [{ nom: "Finance", effectif: null }, { nom: "RH", effectif: 12 }], "ligne vide ignorée, espaces retirés, effectif facultatif");
+    eq(E.checkUnitRows([{ nom: "Finance", effectif: "" }, { nom: "finance", effectif: "" }], "E").errors, ["Ligne 2 : « finance » est en double."], "doublon dans le tableau (numéro de ligne du tableau)");
+    eq(E.checkUnitRows([{ nom: "Achats", effectif: "" }, { nom: "RH", effectif: "" }], "E", ["rh"]), { units: [{ nom: "Achats", effectif: null }], errors: ["Ligne 2 : « RH » existe déjà."] }, "valeur déjà enregistrée");
+    ["-3", "2,5", "dix"].forEach((v) => eq(E.checkUnitRows([{ nom: "Achats", effectif: v }], "E").errors.length, 1, `effectif « ${v} » refusé`));
+    eq(E.checkUnitRows([{ nom: "", effectif: "8" }], "E").errors, ["Ligne 1 : nom de la direction obligatoire."], "effectif sans nom");
+    eq(E.checkUnitRows([{ nom: "Achats", effectif: "0" }], "E").units, [{ nom: "Achats", effectif: 0 }], "effectif nul accepté");
+    eq(E.parseUnitList("   \n", "E"), { units: [], errors: [] }, "liste vide");
+  });
+  test("Listes · participants : modèle sans direction (nom, prénom, e-mail, téléphone), relu sans erreur pour chaque client ; import en double signalé", (db) => {
+    db.clients.forEach((c) => {
+      const tpl = E.listTemplate("invitees", c.type, c), p = E.parseInviteeList(db, c.id, tpl);
+      eq(tpl.split(/\r?\n/)[0], "nom;prénom;e-mail;téléphone", `${c.nom} : en-tête sans direction`);
+      eq([p.rows.length, p.errors], [2, []], `${c.nom} : modèle`);
+      const q = E.parseInviteeList(db, c.id, `${tpl}\n${tpl}`);
+      eq([q.rows.length, q.errors.length], [2, 2], `${c.nom} : modèle importé deux fois ⇒ 2e en-tête ignorée, doublons signalés`);
+      assert(p.rows.every((r) => /@/.test(r.email) && !/@(gmail|yahoo|outlook)\./.test(r.email)), `${c.nom} : e-mails fictifs`);
+    });
+    const r = E.checkInviteeRows(db, "C1", [{ nom: "", prenom: "", email: "", tel: "" }, { nom: "Kouassi", prenom: "Awa", email: "awa.t@alpha.exemple.test", tel: "07 00 11 22 33" }, { nom: "Bamba", prenom: "", email: "x@alpha.exemple.test", tel: "07 00 11 22 34" }]);
+    eq([r.rows.length, r.errors], [1, ["Ligne 3 : nom et prénom obligatoires."]], "tableau : ligne vide ignorée, erreur numérotée sur la ligne du tableau");
+  });
+  test("Participation · personnes sélectionnées : liste sans direction ⇒ décompte seulement sans filtre de direction", (db) => {
+    const admin = acc(db, "ADMIN_YODAN"), k = enCours(db, "C1");
+    const d = E.dashboard(db, admin, { clientId: "C1", campaignId: k.id }, NOW);
+    eq(d.participation.selectionnes, db.invitees.filter((i) => i.campaignId === k.id).length, "campagne : toute la liste");
+    eq(E.dashboard(db, admin, { clientId: "C1", campaignId: k.id, unitId: "D2" }, NOW).participation.selectionnes, null, "direction filtrée : pas de décompte");
+    const sec = acc(db, "SUP_SECONDAIRE", "C2");
+    if (sec) { const dd = E.dashboard(db, sec, {}, NOW); if (dd) { eq(dd.participation.selectionnes, null, "superviseur secondaire : pas de décompte"); } }
+  });
+  test("Interface · listes en tableau CRUD : ajouter / modifier / supprimer une ligne, boutons Enregistrer (gauche), Importer et Modèle (droite) ; enregistrer ajoute les directions avec leur effectif", () => {
+    const A = window.APP, S = A.S, c = E.byId(S.db.clients, "C1");
+    const saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, logLen: S.db.log.length, units: c.units.map((u) => ({ ...u })), ui: { ...S.ui } };
+    const app = document.getElementById("app");
+    const box = (kind) => app.querySelector(`.list-box[data-list="${kind}"]`);
+    try {
+      A.loginAs(acc(S.db, "ADMIN_YODAN").id);
+      A.go("clientForm", { clientId: c.id });
+      assert(!app.querySelector(".list-box textarea"), "plus de zone de texte");
+      let b = box("units");
+      eq([...b.querySelectorAll("thead th")].map((th) => th.textContent.trim()).slice(1, 3), ["Direction", "Effectif"], "colonnes : direction, effectif");
+      const save = b.querySelector('[data-act="list-save"]'), right = b.querySelector(".list-tools-right");
+      assert(save && right && save.getBoundingClientRect().left < right.getBoundingClientRect().left, "Enregistrer à gauche des autres boutons");
+      assert(right.querySelector("[data-import-units]") && right.querySelector('[data-act="list-template"]'), "Importer et Télécharger le modèle à droite");
+      A.ACT["crud-add"](b.querySelector('[data-act="crud-add"]'));
+      b = box("units"); eq(b.querySelectorAll("tbody tr").length, 2, "ligne ajoutée");
+      const set = (i, k, v) => { box("units").querySelector(`[name="units-${i}-${k}"]`).value = v; };
+      set(0, "nom", "Direction test A"); set(0, "effectif", "12"); set(1, "nom", "Direction test B");
+      A.ACT["crud-add"](box("units").querySelector('[data-act="crud-add"]'));
+      eq(box("units").querySelectorAll("tbody tr").length, 3, "saisie conservée après un ajout");
+      eq(box("units").querySelector('[name="units-1-nom"]').value, "Direction test B", "valeur relue avant le rendu");
+      A.ACT["crud-del"](box("units").querySelector('[data-act="crud-del"][data-i="2"]'));
+      eq(box("units").querySelectorAll("tbody tr").length, 2, "ligne supprimée");
+      A.ACT["list-save"](box("units").querySelector('[data-act="list-save"]'));
+      eq(c.units.length, saved.units.length + 2, "deux directions ajoutées");
+      const ua = c.units.find((u) => u.nom === "Direction test A"), ub = c.units.find((u) => u.nom === "Direction test B");
+      eq([E.unitEffectifAt(ua, S.now), ub.effectifs.length], [12, 0], "effectif saisi enregistré et daté ; effectif vide = non saisi");
+      assert(box("units").querySelector(".banner.ok") && box("units").querySelectorAll("tbody tr").length === 1, "confirmation affichée, tableau remis à une ligne vide");
+      box("units").querySelector('[name="units-0-nom"]').value = "Direction test A";
+      A.ACT["list-save"](box("units").querySelector('[data-act="list-save"]'));
+      assert(box("units").querySelector(".banner.warn"), "doublon : erreur affichée");
+      eq(c.units.length, saved.units.length + 2, "pas de doublon enregistré");
+      A.go("campaignForm", { clientId: c.id });
+      const bi = box("invitees");
+      eq([...bi.querySelectorAll("thead th")].map((th) => th.textContent.trim()).slice(1, 5), ["Nom", "Prénom", "E-mail professionnel", "Téléphone"], "participants : colonnes sans direction");
+      assert(bi.querySelector('[data-act="list-template"][data-kind="invitees"]') && bi.querySelector("[data-import-list]"), "participants : mêmes boutons");
+      A.ACT["list-sample"]({ dataset: { client: c.id } });
+      eq(box("invitees").querySelectorAll("tbody tr").length, 6, "exemple : 6 lignes dans le tableau");
+      assert(box("invitees").querySelector(".banner.ok"), "exemple : liste valide");
+    } finally {
+      c.units.length = 0; c.units.push(...saved.units);
+      S.db.log.length = saved.logLen;
+      Object.assign(S, { accountId: saved.accountId, mode: saved.mode, ui: saved.ui });
+      if (saved.mode === "app") { S.screen = saved.screen; S.params = saved.params; }
+      A.render();
+    }
+  });
+  test("Interface · tableau de bord : jauges seules (sans chiffre à côté) pour A à D ; signaux d'alerte = bloc en bas des dimensions, jauge de répartition en % (vert, orange, rouge = signal fort)", () => {
+    const A = window.APP, S = A.S;
+    const saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, ui: { ...S.ui } };
+    const app = document.getElementById("app");
+    try {
+      const admin = acc(S.db, "ADMIN_YODAN"); A.loginAs(admin.id);
+      const k = S.db.campaigns.find((x) => S.db.responses.filter((r) => r.campaignId === x.id && r.completedAt <= S.now).length >= 10);
+      A.go("campaign", { campaignId: k.id });
+      const d = E.dashboard(S.db, admin, { ...S.ui.dash, clientId: k.clientId }, S.now);
+      const gauges = app.querySelectorAll(".dims .dim:not(.dim-alert)");
+      eq([...gauges].map((el) => el.dataset.dim), ["A", "B", "C", "D"], "4 jauges de moyenne, sans la partie E");
+      gauges.forEach((el) => {
+        assert(el.querySelector(".dgauge .dg-track"), "jauge présente");
+        assert(!el.querySelector(".val, .dg-dist, .dg-scale, .dg-caption, .zsplit"), `${el.dataset.dim} : indication à côté de la jauge`);
+        assert(!/\d/.test(el.querySelector(".dgauge").textContent), `${el.dataset.dim} : chiffre affiché dans la jauge`);
+      });
+      const alert = app.querySelectorAll(".dims .dim-alert");
+      eq(alert.length, 1, "un seul bloc signaux d'alerte");
+      const blk = alert[0], all = [...app.querySelectorAll(".dims > *")];
+      eq(blk.dataset.dim, "E", "bloc de la partie E");
+      assert(all.indexOf(blk) > all.indexOf(gauges[gauges.length - 1]) && !blk.querySelector(".dgauge"), "en bas des jauges, sans jauge de moyenne");
+      const x = d.dims.find((y) => y.key === "E"), segs = [...blk.querySelectorAll(".zsplit > span")];
+      segs.forEach((s) => eq(Number(s.dataset.pct), x.repartition[s.dataset.zone].pct, `E / ${s.dataset.zone} : même pourcentage que les données`));
+      eq(segs.map((s) => s.dataset.zone), E.ZONES.filter((z) => x.repartition[z].n), "ordre vert → orange → rouge, zones vides absentes");
+      assert(!app.querySelector(".zsplit-row"), "plus de bloc de répartition pour chaque partie");
+      const list = S.db.responses.filter((r) => r.campaignId === k.id && r.completedAt <= S.now);
+      if (list.length === d.kpis.bilans) { eq(x.repartition.ROUGE.n, list.filter((r) => r.result.signalFort).length, "E : rouge = signal fort"); }
+    } finally {
+      Object.assign(S, { accountId: saved.accountId, mode: saved.mode, ui: saved.ui });
+      if (saved.mode === "app") { S.screen = saved.screen; S.params = saved.params; }
+      A.render();
+    }
   });
 
   /* ---------- Interface ---------- */

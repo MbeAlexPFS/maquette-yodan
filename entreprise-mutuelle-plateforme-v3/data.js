@@ -6,6 +6,9 @@
  * (deux versions : complète / salarié), envoi au salarié par lien sécurisé 24 h, export PDF ; campagnes ciblant plusieurs
  * directions ; option client « le superviseur principal crée des campagnes » ; réponses défavorables par question ;
  * effectif daté par direction / région.
+ * v1.8 (10/12/2026) : listes saisies dans un tableau (directions : nom + effectif ; participants : nom, prénom, e-mail, téléphone,
+ * sans direction : la personne la choisit au questionnaire) ; dimensions du tableau de bord en jauges seules ; répartition
+ * des bilans par zone pour chaque partie (E : rouge = signal fort).
  * Toutes les données sont générées à partir des faits (réponses, dates, décisions) ;
  * les statuts (couleur, prise en charge, délai, suivi) sont CALCULÉS par les mêmes fonctions que les écrans.
  * Score BSPA : seuils recopiés de bspa_particuliers/app/bspa_core.py (source auditée : Yodan-Analytics.hybride).
@@ -150,6 +153,41 @@
   const zC = (t) => (t <= 8 ? "VERT" : t <= 14 ? "ORANGE" : "ROUGE");
   const zD = (t) => (t >= 20 ? "VERT" : t >= 13 ? "ORANGE" : "ROUGE");
   const PTS = { VERT: 0, ORANGE: 1, ROUGE: 2 };
+
+  /*
+   * Zones des dimensions pour le tableau de bord (v1.7, décision du 09/12/2026) : on applique les fonctions de zone du moteur
+   * BSPA (bspa_core.py / app/Domain/Bspa/BspaScorer.php : zA…zD ci-dessus) au SCORE BRUT MOYEN des bilans, sans conversion.
+   * Libellés et lectures recopiés du moteur (Indicator.reading).
+   */
+  const DIM_ECHELLE = { A: [0, 25], B: [0, 16], C: [0, 30], D: [5, 25], E: [0, 6] };
+  const DIM_ZONE_LIB = { VERT: "Bon", ORANGE: "Modéré", ROUGE: "Préoccupant" };
+  const DIM_LECTURE = {
+    A: "Seuils : ≥68/100 Bon, 51-67 Modéré, <51 Préoccupant.",
+    B: "Seuils (score brut sur 16) : ≤7 Bon, 8-11 Modéré, >11 Préoccupant.",
+    C: "Seuils (score brut sur 30) : ≤8 Bon, 9-14 Modéré, >14 Préoccupant.",
+    D: "Seuils (score brut sur 5-25) : ≥20 Bon, 13-19 Modéré, <13 Préoccupant.",
+    E: "Préoccupant si un item est au niveau maximal ou si le total atteint 4/6 ; sinon Bon (≤1) ou Modéré.",
+  };
+  /** Zone d'un score brut (moyen ou individuel) avec les fonctions du moteur. E : partie numérique seulement (total ≥ 4 ⇒ rouge) ; l'item à 2 n'est visible que bilan par bilan. */
+  function dimZone(key, brut) {
+    if (key === "A") { return zA(norm(brut, 0, 25)); }
+    if (key === "E") { return brut >= 4 ? "ROUGE" : brut <= 1 ? "VERT" : "ORANGE"; }
+    return { B: zB, C: zC, D: zD }[key](brut);
+  }
+  /** Seuils du moteur ramenés sur 100, pour placer les traits de la jauge : { sens, vert, orange }. */
+  const DIM_SEUILS = {
+    A: { sens: "+", vert: 68, orange: 51 },
+    B: { sens: "-", vert: norm(7, 0, 16), orange: norm(11, 0, 16) },
+    C: { sens: "-", vert: norm(8, 0, 30), orange: norm(14, 0, 30) },
+    D: { sens: "+", vert: norm(20, 5, 25), orange: norm(13, 5, 25) },
+    E: { sens: "-", vert: norm(1, 0, 6), orange: norm(4, 0, 6) },
+  };
+  /** Bandes colorées de la jauge, de 0 à 100 : [{ from, to, zone }]. */
+  function dimBands(key) {
+    const t = DIM_SEUILS[key], lo = Math.min(t.vert, t.orange), hi = Math.max(t.vert, t.orange);
+    const z = t.sens === "+" ? ["ROUGE", "ORANGE", "VERT"] : ["VERT", "ORANGE", "ROUGE"];
+    return [{ from: 0, to: lo, zone: z[0] }, { from: lo, to: hi, zone: z[1] }, { from: hi, to: 100, zone: z[2] }];
+  }
 
   /** Score BSPA complet à partir des 22 réponses (bornes : A 0-5, B 0-4, C 0-6, D 1-5, E 0-2). */
   function scoreBspa(r) {
@@ -958,35 +996,78 @@
     }
   }
 
+  /* ---------- Listes de configuration : directions / régions et participants (v1.7) ---------- */
+  /** Colonnes d'une ligne de fichier importé (séparateurs donnés), espaces et guillemets retirés. */
+  const csvCols = (line, sep) => line.split(sep).map((s) => s.trim().replace(/^"|"$/g, ""));
+  /**
+   * Directions / régions (v1.8) : lignes { nom, effectif } du tableau de saisie (ou d'un import). Ligne entièrement vide ignorée.
+   * Effectif facultatif : entier ≥ 0, ou vide (non saisi). Il est daté comme l'effectif global à l'enregistrement.
+   * Erreurs (numéro = ligne du tableau) : nom manquant, doublon dans la liste, valeur déjà enregistrée, effectif invalide.
+   * @returns {{ units: {nom: string, effectif: number|null}[], errors: string[] }}
+   */
+  function checkUnitRows(rows, type, existing = []) {
+    const units = [], errors = [], seen = new Set(existing.map((n) => n.toLowerCase()));
+    (rows || []).forEach((row, i) => {
+      const nom = String(row.nom ?? "").trim(), raw = String(row.effectif ?? "").trim(), n = i + 1;
+      if (!nom && !raw) { return; }
+      if (!nom) { errors.push(`Ligne ${n} : nom de la ${UNIT_WORD[type].one} obligatoire.`); return; }
+      if (seen.has(nom.toLowerCase())) { errors.push(`Ligne ${n} : « ${nom} » ${existing.some((x) => x.toLowerCase() === nom.toLowerCase()) ? "existe déjà" : "est en double"}.`); return; }
+      if (raw && !/^\d+$/.test(raw)) { errors.push(`Ligne ${n} : effectif de « ${nom} » : nombre entier positif ou nul, ou case vide.`); return; }
+      seen.add(nom.toLowerCase()); units.push({ nom, effectif: raw === "" ? null : Number(raw) });
+    });
+    return { units, errors };
+  }
+  /** Fichier importé (modèle « direction;effectif ») → lignes du tableau. Lignes vides et en-têtes ignorées, où qu'elles soient (imports successifs). */
+  function unitRowsFromText(text, type) {
+    return String(text || "").split(/\r?\n/).map((line) => csvCols(line, /[;\t]/))
+      .filter((c) => c.some(Boolean) && ![UNIT_WORD[type].one, UNIT_WORD[type].One, "nom"].includes(c[0]))
+      .map((c) => ({ nom: c[0] || "", effectif: c[1] || "" }));
+  }
+  /** Raccourci : fichier → contrôle. */
+  function parseUnitList(text, type, existing = []) { return checkUnitRows(unitRowsFromText(text, type), type, existing); }
+  /** Modèle CSV téléchargeable (données fictives). `kind` : "units" ou "invitees" (dans ce cas `c` = client, pour le domaine et les directions). */
+  function listTemplate(kind, type, c = null) {
+    const W = UNIT_WORD[type];
+    if (kind === "units") { return toCsv([[W.one, "effectif"], ...[1, 2, 3].map((n) => [`${W.One} exemple ${n}`, 10 * n])]); }
+    /* v1.8 : plus de colonne direction / région (la personne la choisit au questionnaire). */
+    const dom = c && c.emailPro ? domainOf(c.emailPro) : "exemple.test";
+    return toCsv([["nom", "prénom", "e-mail", "téléphone"],
+      ["Exemple", "Camille", `camille.exemple@${dom}`, "07 00 00 00 01"],
+      ["Modèle", "Dominique", `dominique.modele@${dom}`, "07 00 00 00 02"]]);
+  }
+
   /* ---------- Import de la liste d'une campagne ---------- */
   /**
-   * Lignes « nom;prénom;e-mail;téléphone;direction/région » (séparateur ; ou , ou tabulation).
-   * Campagne ciblée (`unitIds` non vide) : chaque personne doit appartenir à l'une des directions / régions ciblées.
+   * Personnes à évaluer (v1.8) : lignes { nom, prenom, email, tel } du tableau de saisie (ou d'un import). Ligne entièrement vide ignorée.
+   * Plus de direction / région : la personne la choisit au questionnaire (parmi celles de la campagne si elle est ciblée).
+   * @returns {{ rows: {nom: string, prenom: string, email: string, tel: string}[], errors: string[] }}
    */
-  function parseInviteeList(db, clientId, text, unitIds = []) {
+  function checkInviteeRows(db, clientId, list) {
     const c = byId(db.clients, clientId);
-    const rows = [], errors = [];
-    const seen = new Set();
-    String(text || "").split(/\r?\n/).forEach((line, i) => {
-      if (!line.trim()) { return; }
-      const cols = line.split(/[;\t,]/).map((s) => s.trim());
-      if (i === 0 && /nom/i.test(cols[0]) && /mail/i.test(line)) { return; }
-      const [nom, prenom, email, tel, unite] = cols;
+    const rows = [], errors = [], seen = new Set();
+    (list || []).forEach((row, i) => {
+      const [nom, prenom, email, tel] = ["nom", "prenom", "email", "tel"].map((k) => String(row[k] ?? "").trim());
+      if (!nom && !prenom && !email && !tel) { return; }
       const n = i + 1;
       if (!nom || !prenom) { errors.push(`Ligne ${n} : nom et prénom obligatoires.`); return; }
       if (!isEmail(email)) { errors.push(`Ligne ${n} : e-mail invalide.`); return; }
       if (c.emailPro && domainOf(email) !== domainOf(c.emailPro)) { errors.push(`Ligne ${n} : l'e-mail n'est pas en @${domainOf(c.emailPro)}.`); return; }
       if (!isPhone(tel)) { errors.push(`Ligne ${n} : téléphone obligatoire (10 chiffres).`); return; }
-      const u = c.units.find((x) => x.nom.toLowerCase() === String(unite || "").toLowerCase());
-      if (!u) { errors.push(`Ligne ${n} : ${UNIT_WORD[c.type].one} « ${unite || ""} » inconnue.`); return; }
-      if (unitIds.length && !unitIds.includes(u.id)) { errors.push(`Ligne ${n} : ${UNIT_WORD[c.type].one} « ${u.nom} » hors de la cible de la campagne.`); return; }
       const e = email.toLowerCase();
       if (seen.has(e)) { errors.push(`Ligne ${n} : e-mail en double.`); return; }
       seen.add(e);
-      rows.push({ nom, prenom, email: e, tel, unitId: u.id });
+      rows.push({ nom, prenom, email: e, tel });
     });
     return { rows, errors };
   }
+  /** Fichier importé « nom;prénom;e-mail;téléphone » (séparateur ; ou , ou tabulation ; colonnes en plus ignorées) → lignes du tableau. En-têtes ignorées. */
+  function inviteeRowsFromText(text) {
+    return String(text || "").split(/\r?\n/).map((line) => csvCols(line, /[;\t,]/))
+      .filter((c) => c.some(Boolean) && !(/^nom$/i.test(c[0]) && c.some((x) => /mail/i.test(x))))
+      .map(([nom = "", prenom = "", email = "", tel = ""]) => ({ nom, prenom, email, tel }));
+  }
+  /** Raccourci : fichier → contrôle. */
+  function parseInviteeList(db, clientId, text) { return checkInviteeRows(db, clientId, inviteeRowsFromText(text)); }
 
   /**
    * Création de campagne : Admin Yodan (avec au moins un psychologue actif) ; assistante sociale / médecin-conseil (niveau 1) de la mutuelle ;
@@ -1015,7 +1096,7 @@
     if (!draft.start || !draft.end || day(draft.end) < day(draft.start)) { errs.push("La date de fin doit suivre la date de début."); }
     const unitIds = [...new Set(draft.unitIds || [])];
     if (unitIds.some((id) => !c.units.some((u) => u.id === id))) { errs.push(`${UNIT_WORD[c.type].One} ciblée inconnue pour ce client.`); }
-    const parsed = parseInviteeList(db, c.id, draft.liste, unitIds);
+    const parsed = draft.invitees ? checkInviteeRows(db, c.id, draft.invitees) : parseInviteeList(db, c.id, draft.liste);
     if (!parsed.rows.length) { errs.push("La liste des personnes à évaluer est vide."); }
     if (parsed.errors.length) { errs.push(...parsed.errors); }
     if (errs.length) { const e = new Error(errs.join(" ")); e.business = true; e.list = errs; throw e; }
@@ -1071,7 +1152,9 @@
     const masked = threshold && z.total < SEUIL_ANONYMAT;
     const units = allowedUnits(db, account, clientId);
     const camp = f.campaignId ? byId(db.campaigns, f.campaignId) : null;
-    const invited = db.invitees.filter((i) => campaignOf(db, i).clientId === clientId && units.includes(i.unitId) && (!f.unitId || i.unitId === f.unitId) && (!f.campaignId || i.campaignId === f.campaignId));
+    /* v1.8 : la liste des personnes sélectionnées n'a plus de direction / région ⇒ pas de décompte par direction (filtre ou superviseur secondaire). */
+    const unitScoped = !!f.unitId || account.role === "SUP_SECONDAIRE";
+    const invited = unitScoped ? null : db.invitees.filter((i) => campaignOf(db, i).clientId === clientId && (!f.campaignId || i.campaignId === f.campaignId));
     /*
      * Effectif à la date de la campagne (v1.6) : direction filtrée ⇒ son effectif ; campagne ciblée ⇒ somme des directions ciblées ;
      * superviseur secondaire ⇒ somme de ses régions ; sinon effectif global. Toujours saisi à la main, jamais déduit des réponses.
@@ -1084,7 +1167,7 @@
     }
     const participation = {
       effectif,
-      selectionnes: invited.length,
+      selectionnes: invited ? invited.length : null,
       repondu: z.total,
       horsListe: list.filter((r) => !r.inviteeId).length,
     };
@@ -1100,7 +1183,21 @@
       const n = list.filter((r) => Q.defav.includes(r.answers[Q.q])).length;
       return { q: Q.q, part: Q.part, text: Q.text, defavLabels: Q.defavLabels.slice(), n, taux: list.length ? Math.round((n / list.length) * 100) : 0 };
     });
-    out.dims = DIMS.map((d) => ({ key: d.key, label: d.label, source: d.source, positive: d.positive, moyenne: list.length ? Math.round(list.reduce((s, r) => s + r.result.dims[d.key].s100, 0) / list.length) : 0 }));
+    out.dims = DIMS.map((d) => {
+      const exact = list.length ? list.reduce((s, r) => s + r.result.dims[d.key].s100, 0) / list.length : 0;
+      /* Zone : fonctions du moteur BSPA appliquées au score brut moyen (v1.7). La moyenne affichée reste sur 100, arrondie. */
+      const brutMoyen = list.length ? list.reduce((s, r) => s + r.result.dims[d.key].brut, 0) / list.length : null;
+      /* v1.7 : nombre et part des bilans dans chaque zone de la dimension (zone individuelle du bilan, signal fort compris). */
+      const n = Object.fromEntries(ZONES.map((z) => [z, list.filter((r) => r.result.dims[d.key].zone === z).length]));
+      /* Même arrondi que l'anneau des profils : chaque pourcentage arrondi séparément (total à 100 ± 1). */
+      const repartition = Object.fromEntries(ZONES.map((z) => [z, { n: n[z], pct: list.length ? Math.round((n[z] / list.length) * 100) : 0 }]));
+      /*
+       * v1.8 (10/12/2026) : toutes les parties, E compris, ont une jauge de la moyenne (zone = moteur appliqué au score brut moyen).
+       * Le signal fort individuel reste visible dans la répartition par zone (bloc « Signaux d'alerte ») : pour E, rouge = signal fort.
+       */
+      const zone = !list.length ? null : dimZone(d.key, brutMoyen);
+      return { key: d.key, label: d.label, source: d.source, positive: d.positive, moyenne: list.length ? Math.round(exact) : null, brutMoyen, zone, repartition };
+    });
     out.groups = GROUPS.map((g) => {
       const rows = g.values.map((v) => ({ label: v, ...countZones(list.filter((r) => g.get(r).includes(v))), masked: false }));
       if (threshold) {
@@ -1127,10 +1224,13 @@
   function dashboardCsv(dash) {
     const L = [["Indicateur", "Valeur"]];
     const p = dash.participation;
-    L.push(["Effectif à la date de la campagne", p.effectif ?? ""], ["Personnes sélectionnées", p.selectionnes], ["Personnes ayant répondu", p.repondu]);
+    L.push(["Effectif à la date de la campagne", p.effectif ?? ""], ["Personnes sélectionnées", p.selectionnes ?? ""], ["Personnes ayant répondu", p.repondu]);
     if (dash.masked) { L.push(["Statistiques", "Masquées (moins de 5 réponses)"]); return toCsv(L); }
     L.push(["Bilans terminés", dash.kpis.bilans], ["Satisfaisant", dash.kpis.VERT], ["Vigilance", dash.kpis.ORANGE], ["À prendre en charge", dash.kpis.ROUGE]);
-    dash.dims.forEach((d) => L.push([`${d.label} (moyenne sur 100)`, d.moyenne]));
+    /* v1.8.1 : pas de moyenne pour les signaux d'alerte (E), seulement leur répartition par zone (lignes suivantes). */
+    dash.dims.filter((d) => d.key !== "E").forEach((d) => L.push([`${d.label} (moyenne sur 100)`, d.moyenne ?? "", d.zone ? DIM_ZONE_LIB[d.zone] : "aucun bilan"]));
+    L.push([]); L.push(["Dimension", ...ZONES.flatMap((z) => [`${DIM_ZONE_LIB[z]} (bilans)`, `${DIM_ZONE_LIB[z]} (%)`])]);
+    dash.dims.forEach((d) => L.push([d.label, ...ZONES.flatMap((z) => [d.repartition[z].n, d.repartition[z].pct])]));
     L.push([]); L.push(["Groupe", "Valeur", "Réponses", "Satisfaisant", "Vigilance", "À prendre en charge"]);
     dash.groups.forEach((g) => g.rows.forEach((r) => L.push(r.masked ? [g.label, r.label, "moins de 5", "", "", ""] : [g.label, r.label, r.total, r.VERT, r.ORANGE, r.ROUGE])));
     L.push([]); L.push(["Partie", "Question", "Réponses comptées", "Bilans concernés", "Part des bilans (%)"]);
@@ -1166,7 +1266,7 @@
     const last = i && i.reminders.length ? Math.max(...i.reminders.filter((t) => t <= now), -Infinity) : null;
     return {
       key: (r ? r.id : i.id), inviteeId: i ? i.id : null, responseId: r ? r.id : null, pseudo: src.pseudo,
-      nom: `${src.prenom} ${src.nom}`, email: src.email, tel: src.tel, unitId: src.unitId, horsListe: !i,
+      nom: `${src.prenom} ${src.nom}`, email: src.email, tel: src.tel, unitId: r ? r.unitId : null, horsListe: !i,
       statut: r ? ZONE[r.result.profil].statut : "Sans réponse", zone: r ? r.result.profil : null, scoreGlobal: r ? r.result.scoreGlobal : null,
       entretien: r ? interviewState(r, now) : null, lastReminder: Number.isFinite(last) ? last : null,
       care: r ? careState(db, r, now).state : null,
@@ -1296,12 +1396,14 @@
       for (let i = 0; i < p.invited; i++) {
         const pr = person(client);
         db.seq.inv += 1;
-        const inv = { id: "I" + db.seq.inv, pseudo: newPseudo(db, rnd), campaignId: k.id, nom: pr.nom, prenom: pr.prenom, email: pr.email, tel: phone(), unitId: client.units[wpick(p.w)].id, reminders: [] };
+        /* Direction / région que la personne choisira au questionnaire (pas portée par la liste depuis la v1.8). */
+        const inv = { id: "I" + db.seq.inv, pseudo: newPseudo(db, rnd), campaignId: k.id, nom: pr.nom, prenom: pr.prenom, email: pr.email, tel: phone(), reminders: [] };
+        const chosenUnit = client.units[wpick(p.w)].id;
         db.invitees.push(inv);
-        people.push({ inv, pr, responds: to > from && rnd() < p.rate });
+        people.push({ inv, pr, chosenUnit, responds: to > from && rnd() < p.rate });
       }
       for (let i = 0; i < p.spont; i++) { people.push({ inv: null, pr: person(client), responds: to > from }); }
-      people.forEach(({ inv, pr, responds }) => {
+      people.forEach(({ inv, pr, chosenUnit, responds }) => {
         if (!responds) {
           if (inv && to > from && rnd() < 0.5) { const t = between(from + 3 * D, Math.max(from + 3 * D, to)); if (t <= now) { inv.reminders.push(t); if (rnd() < 0.4 && t + 4 * D <= now) { inv.reminders.push(t + 4 * D); } } }
           return;
@@ -1310,7 +1412,7 @@
         const answers = answersFor(latent());
         const poidsTaille = (() => { const t = Math.round(between(152, 190)); const bmi = between(18, 35) + (rnd() < 0.05 ? 6 : 0); return { taille: t, poids: Math.round(bmi * (t / 100) ** 2) }; })();
         const ante = []; if (rnd() < 0.12) { ante.push("Maladie chronique"); } if (rnd() < 0.05) { ante.push("Trouble psychique"); } if (rnd() < 0.03) { ante.push(pick(["Handicap physique", "Handicap psychique"])); }
-        const unitId = inv ? inv.unitId : client.units[wpick(p.w)].id;
+        const unitId = inv ? chosenUnit : client.units[wpick(p.w)].id;
         db.seq.resp += 1;
         const r = {
           id: "R" + db.seq.resp, pseudo: inv ? inv.pseudo : newPseudo(db, rnd), campaignId: k.id, clientId: client.id, inviteeId: inv ? inv.id : null,
@@ -1429,7 +1531,7 @@
     canChangeCampaignEnd, campaignEndAction, minCampaignEnd, changeCampaignEnd, validationQueue, addLog, historyFor,
     decide, revoke, closeCare, remind, coverage, accountErrors, saveAccount, setAccountActive, resendPassword, setDelay,
     saveAvis, validateAvis, avisErrors, psyRows, psychologueErrors, createPsychologue, psychologueStats, setCampaignPsychologues,
-    clientErrors, checkParticipantAccess, profileErrors, submitResponse, parseInviteeList, createCampaign, campaignLink, newPseudo,
+    clientErrors, checkUnitRows, unitRowsFromText, parseUnitList, listTemplate, checkInviteeRows, inviteeRowsFromText, DIM_SEUILS, DIM_ECHELLE, DIM_ZONE_LIB, DIM_LECTURE, dimZone, dimBands, checkParticipantAccess, profileErrors, submitResponse, parseInviteeList, createCampaign, campaignLink, newPseudo,
     allowedUnits, dashboard, dashboardCsv, toCsv, participantRows, careRows, generate,
     NOW0: Date.UTC(2026, 10, 24, 9, 0),
   };

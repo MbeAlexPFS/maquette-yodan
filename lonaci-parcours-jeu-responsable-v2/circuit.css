@@ -1,0 +1,97 @@
+/* Maquette v2 — styles AJOUTÉS pour le circuit entretien. Les styles existants (dash.css, shell.css) ne changent pas.
+   Repris de l'application (resources/css/admin-dashboard.css : onglets, historique) et de la maquette du circuit (fiche, tuiles, badges). */
+
+/* Barre de maquette : choix du psychologue connecté */
+.mock-pick select { padding: .25rem .4rem; border-radius: 8px; border: 1px solid rgba(255,255,255,.35); background: #fff; color: #2a1608; font: inherit; font-size: .82rem; }
+
+
+/* Onglets du back-office, en haut de page (comme l'application) */
+.scr-dash .page-tabs { display: flex; gap: 4px; max-width: 1300px; margin: 10px auto 0; padding: 0 24px; border-bottom: 1px solid var(--border); overflow-x: auto; box-sizing: border-box; }
+.scr-dash .page-tabs[hidden] { display: none; }
+.scr-dash .page-tabs a { display: inline-flex; align-items: center; gap: 2px; padding: .6rem 1rem; margin-bottom: -1px; border-bottom: 3px solid transparent; font-size: .9rem; font-weight: 700; color: var(--text-2); text-decoration: none; white-space: nowrap; }
+.scr-dash .page-tabs a:hover { color: var(--brand); }
+.scr-dash .page-tabs a[aria-current="page"] { color: var(--brand); border-bottom-color: var(--brand); }
+.scr-dash .page-tabs a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+.scr-dash .page-tabs .badge-yodan { margin-left: 4px; }
+
+/* File d'appels : nouveaux statuts et liens */
+.scr-dash .tries.itw-open { color: #6b46c1; font-weight: 600; }
+.scr-dash .stat-muted { color: var(--muted); font-weight: 600; }
+.scr-dash .link-act { display: block; margin-top: 3px; padding: 0; border: 0; background: none; color: var(--brand); font-size: .72rem; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.scr-dash .link-act:focus-visible { outline: 2px solid #2a78d6; outline-offset: 2px; }
+
+/* Historique : auteur (comme l'application) */
+.scr-dash .who.small { font-size: .68rem; padding: .15rem .5rem; }
+
+/* Onglet Entretiens, fiche, comptes */
+.scr-dash .badge { display: inline-block; font-size: .72rem; font-weight: 700; padding: .12rem .5rem; border-radius: 999px; white-space: nowrap; }
+.scr-dash .b-afaire { background: #fff1cc; color: #8a5a00; }
+.scr-dash .b-encours { background: #e8f0fb; color: #184f95; }
+.scr-dash .b-decision { background: #f3e8ff; color: #6b21a8; }
+.scr-dash .b-done { background: #dcfce7; color: #166534; }
+.scr-dash .b-annule { background: #ffedd5; color: #9a3412; }
+.scr-dash .b-clos { background: #f1f1f1; color: #57504c; }
+.scr-dash .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.scr-dash .tile { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; text-align: left; cursor: pointer; }
+.scr-dash .tile b { display: block; font-size: 1.6rem; font-family: Montserrat, Arial, sans-serif; color: var(--brand); }
+.scr-dash .tile span { font-size: .8rem; color: var(--text-2); }
+.scr-dash .tile[aria-pressed="true"] { border-color: var(--brand); box-shadow: 0 0 0 2px rgba(60,33,14,.15); }
+.scr-dash .back { display: inline-block; margin-bottom: 10px; font-size: .85rem; font-weight: 600; color: var(--brand); background: none; border: 0; padding: 0; cursor: pointer; }
+.scr-dash .itw-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.scr-dash .itw-head h2 { margin: 0; font-family: Montserrat, Arial, sans-serif; color: var(--brand); font-size: 1.2rem; }
+.scr-dash .itw-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.scr-dash .itw-grid .wide { grid-column: 1 / -1; }
+.scr-dash .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 10px 0 0; font-size: .85rem; }
+.scr-dash .facts dt { color: var(--muted); }
+.scr-dash .facts dd { margin: 0; font-weight: 600; }
+.scr-dash .field { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; font-size: .8rem; font-weight: 600; color: var(--text-2); }
+.scr-dash .field input, .scr-dash .field select, .scr-dash .field textarea { padding: .5rem .6rem; border: 1px solid #d9d2cb; border-radius: 9px; background: #fff; font-weight: 500; font-size: .88rem; box-sizing: border-box; }
+.scr-dash .field textarea { min-height: 170px; resize: vertical; font: inherit; font-size: .88rem; }
+.scr-dash .field small { font-weight: 500; color: var(--muted); }
+.scr-dash .counter { align-self: flex-end; font-size: .74rem; color: var(--muted); font-weight: 500; }
+.scr-dash .counter.over { color: #b91c1c; }
+.scr-dash .lockbox { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #fbf7f3; border: 1px solid #efe5da; font-size: .85rem; white-space: pre-wrap; }
+.scr-dash .lock-note { margin: 10px 0 0; font-size: .8rem; color: #166534; font-weight: 600; }
+.scr-dash .privacy { margin: 8px 0 0; font-size: .76rem; color: var(--muted); }
+.scr-dash .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.scr-dash .btn-main, .scr-dash .btn-sec2 { border-radius: 9px; padding: .55rem 1rem; font-size: .85rem; font-weight: 700; cursor: pointer; }
+.scr-dash .btn-main { border: 0; background: var(--brand); color: #fff; }
+.scr-dash .btn-sec2 { border: 1px solid var(--brand); background: #fff; color: var(--brand); }
+.scr-dash .choice { display: grid; gap: 8px; margin-top: 8px; }
+.scr-dash .choice label { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid #e7e2dd; border-radius: 12px; font-size: .85rem; background: #fff; }
+.scr-dash .choice label.off { opacity: .5; }
+.scr-dash .choice input { margin-top: 3px; accent-color: var(--brand); }
+.scr-dash .choice small { display: block; color: var(--muted); }
+.scr-dash .disabled-why { margin: 8px 0 0; font-size: .8rem; color: #8a5a00; font-weight: 600; }
+.scr-dash .err { margin: 10px 0 0; font-size: .8rem; color: #b91c1c; }
+.scr-dash .tl, .tl-wrap .tl { list-style: none; margin: 0; padding: 0; border-left: 2px solid #eadfd3; }
+.scr-dash .tl li, .tl-wrap .tl li { position: relative; padding: 0 0 10px 14px; font-size: .82rem; }
+.scr-dash .tl li::before, .tl-wrap .tl li::before { content: ""; position: absolute; left: -6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 2px solid #3c210e; }
+.scr-dash .tl time, .tl-wrap .tl time { display: block; font-size: .72rem; color: #78716c; }
+.scr-dash .tl .who2, .tl-wrap .tl .who2 { color: #57504c; }
+.tl-wrap { max-height: 55vh; overflow: auto; padding: 4px 4px 0 8px; background: none; }
+.scr-dash .contact-box { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: #e8f0fb; color: #184f95; font-size: .85rem; }
+.scr-dash .form-inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.scr-dash .form-inline .field { margin-top: 0; }
+@container (max-width: 820px) { .scr-dash .itw-grid { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 560px) {
+  .scr-dash .tiles { grid-template-columns: minmax(0, 1fr); }
+  .scr-dash .page-tabs { padding: 0 12px; }
+  .scr-dash .form-inline .field, .scr-dash .form-inline .btn-main { width: 100%; }
+}
+
+/* Fenêtre générique (confirmation, historique d'un dossier, mot de passe provisoire) */
+.mdlg { width: min(560px, calc(100vw - 32px)); border: 0; border-radius: 16px; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.25); color: #2b2523; font-family: Inter, system-ui, Arial, sans-serif; font-size: 14px; }
+.mdlg::backdrop { background: rgba(28,18,10,.45); }
+.mdlg h2 { margin: 0 0 8px; font-family: Montserrat, Arial, sans-serif; font-size: 1.1rem; color: #3c210e; }
+.mdlg .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.mdlg .dlg-actions button { border-radius: 9px; padding: .55rem 1rem; font-size: .85rem; font-weight: 700; cursor: pointer; }
+.mdlg .btn-main { border: 0; background: #3c210e; color: #fff; }
+.mdlg .btn-sec { border: 1px solid #3c210e; background: #fff; color: #3c210e; }
+.mdlg :focus-visible { outline: 2px solid #2a78d6; outline-offset: 2px; }
+.call-dlg .opt.on { border-color: #3c210e; background: #faf6f2; }
+
+/* Notes UX : résultat des tests de cohérence */
+.notes .tests-box { margin: .4rem 0 .8rem; padding: .5rem .7rem; border-radius: 8px; font-size: .85rem; }
+.notes .tests-box.ok { background: #dcfce7; color: #166534; }
+.notes .tests-box.ko { background: #fee2e2; color: #991b1b; }
