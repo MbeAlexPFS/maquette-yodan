@@ -26,7 +26,7 @@ window.MAQUETTES = [
     tests: true,
     ecrans: ["Invitation", "Relance", "Code de vérification", "Résultat disponible", "Accès à la plateforme", "Invitation psychologue"],
     roles: ["Participant", "Comptes client", "Équipe YODAN", "Psychologue"],
-    maj: "2026-11-29",
+    maj: "2026-12-10",
   },
   {
     dossier: "entreprise-mutuelle-email-invitation",
@@ -89,7 +89,7 @@ window.MAQUETTES = [
     tests: true,
     ecrans: ["Formulaire", "Résultat", "Tableau de bord", "Entretiens", "Fiche d'entretien", "Historique et journaux internes", "Psychologues"],
     roles: ["Joueur", "Lonaci", "Admin YODAN", "Psychologue"],
-    maj: "2026-12-09",
+    maj: "2026-12-10",
   },
   {
     dossier: "yodan-atmp-cnps-graphes-admin-v2",
@@ -99,6 +99,6 @@ window.MAQUETTES = [
     tests: true,
     ecrans: ["Tableau de bord"],
     roles: ["Admin"],
-    maj: "2026-11-17",
+    maj: "2026-12-10",
   },
 ];
