@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maquette - LAMIFI V2 - Espace praticien</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Exo:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=1.0.5">
+</head>
+<body>
+  <main id="stage">
+    <div class="app" id="app" aria-live="polite"></div>
+  </main>
+
+  <div id="toasts" class="toast-wrap" aria-live="polite"></div>
+  <div id="modal-root"></div>
+  <div id="sim"></div>
+  <div id="print-area"></div>
+
+  <script src="data.js?v=1.1.0"></script>
+  <script src="logic.js?v=1.1.0"></script>
+  <script src="seed.js?v=1.1.0"></script>
+  <script src="app.js?v=1.1.0"></script>
+  <script src="pages.js?v=1.0.2"></script>
+  <script src="pages2.js?v=1.1.0"></script>
+  <script src="tests.js?v=1.1.0"></script>
+  <script>window.APP.boot();</script>
+</body>
+</html>

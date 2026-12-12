@@ -20,6 +20,16 @@ window.PROJETS = {
 
 window.MAQUETTES = [
   {
+    dossier: "lamifi-espace-praticien",
+    projet: "lamifi",
+    titre: "Espace praticien LAMIFI V2 (v1.1)",
+    description: "Les 8 modules praticien : agenda, rendez-vous, téléconsultation web, dossiers et comptes rendus.",
+    tests: true,
+    ecrans: ["Connexion (+ 2FA)", "Inscription (profil, pièces, honoraires)", "Suivi d'agrément", "Tableau de bord", "Agenda (jour, semaine, mois)", "Semaine type et génération", "Congés", "Demandes", "Rendez-vous et détail", "Téléconsultation (pré-vérification, attente, salle, fin)", "Mes patients", "Dossier patient (clinique, comptes rendus, documents, ordonnances)", "Éditeur de compte rendu", "Signature DocuSign (simulée)", "Mes avis", "Support", "Notifications et préférences", "Mon compte (profil public, honoraires, pièces, sécurité, confidentialité)", "Mobile réduit (agenda, demandes)", "Tiroir Maquette"],
+    roles: ["Praticien", "Visiteur"],
+    maj: "2026-12-12",
+  },
+  {
     dossier: "lamifi-espace-patient",
     projet: "lamifi",
     titre: "Espace patient LAMIFI V2 (v1.4)",
