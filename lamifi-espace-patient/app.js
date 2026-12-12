@@ -437,7 +437,9 @@
       <section><h4>Compte affiché</h4><select data-c="sim-account" aria-label="Compte affiché">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
         <small class="muted">Mot de passe des comptes démo : <code>${esc(L.DEMO.pwd)}</code> · code cadeau : <code>${esc(L.fmtGift(L.DEMO.giftCode))}</code></small></section>
       <section><h4>Date simulée</h4><div class="between"><strong id="sim-now">${nowLabel()}</strong></div>
-        <div class="row wrap"><button type="button" class="sim" data-a="sim-time" data-step="h">+1 h</button><button type="button" class="sim" data-a="sim-time" data-step="d">+1 jour</button><button type="button" class="sim" data-a="sim-reset">Réinitialiser</button></div></section>
+        <div class="row wrap"><button type="button" class="sim" data-a="sim-time" data-step="h">+1 h</button><button type="button" class="sim" data-a="sim-time" data-step="d">+1 jour</button><button type="button" class="sim" data-a="sim-reset">Réinitialiser</button></div>
+        <form data-f="sim-goto" class="sim-goto"><label class="sr-only" for="sim-dt">Aller à une date et une heure</label><input id="sim-dt" type="datetime-local" name="t" value="${ui.simDt || new Date(S.now).toISOString().slice(0, 16)}" min="${new Date(L.START).toISOString().slice(0, 16)}" max="${new Date(L.START + L.SAUT_MAX_JOURS * L.D).toISOString().slice(0, 16)}" step="60" data-c="sim-dt" required><button class="sim">Aller</button></form>
+        <small class="muted">Heure d'Abidjan (GMT). Revenir en arrière régénère les données de démo.</small></section>
       <section><h4>Appareil et réseau</h4><div class="row wrap">
         <div class="seg-toggle small" role="group" aria-label="Affichage">${[["pc", "PC"], ["mobile", "Mobile"]].map(([k, l]) => `<button type="button" class="${ui.device === k ? "on" : ""}" aria-pressed="${ui.device === k}" data-a="sim-device" data-device="${k}">${l}</button>`).join("")}</div>
         <button type="button" class="sim ${S.online ? "" : "on"}" data-a="sim-net" aria-pressed="${!S.online}">${S.online ? "En ligne — couper le réseau" : "Hors ligne — rétablir"}</button></div></section>
@@ -481,6 +483,15 @@
     A.commit();
   };
   A.act["sim-time"] = (d) => { L.advance(S, d.step === "d" ? L.D : L.H); A.commit(); };
+  A.change["sim-dt"] = (el) => { ui.simDt = el.value; };
+  A.forms["sim-goto"] = (d) => {
+    const v = String(d.t || ""), t = Date.parse(v + (v.length === 16 ? ":00Z" : "Z")), p = L.planSaut(S.now, t);
+    if (!p.ok) return A.toast(p.err, "err");
+    if (p.mode === "retour" && !confirm("Revenir au " + L.fmtDT(t) + " ? Les données de démonstration seront régénérées (vos saisies seront perdues), vous restez connecté(e) avec le même compte.")) return;
+    const r = L.sauterA(S, t, L.seed); S = r.state; ui.simDt = null;
+    if (r.mode === "retour") { ui.route = "accueil"; ui.params = {}; ui.modal = null; }
+    A.commit(); A.toast((r.mode === "retour" ? "Démo régénérée, horloge au " : "Horloge au ") + L.fmtDT(S.now) + ".", "info");
+  };
   A.act["sim-reset"] = () => { if (!confirm("Revenir au vendredi 11/12/2026 08:30 et régénérer les données de démonstration ?")) return; S = L.seed(); ui.route = "accueil"; ui.params = {}; ui.modal = null; ui.pub = { route: "login" }; A.commit(); A.toast("Données de démonstration régénérées."); };
   A.act["sim-net"] = () => {
     S.online = !S.online;

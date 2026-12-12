@@ -65,7 +65,7 @@
   /* ======================= Compte praticien (UC02 · UC03 · UC27) ======================= */
   L.newPraticien = (d, now) => ({
     email: d.email.toLowerCase().trim(), pwd: L.pwdHash(d.pwd), prId: d.prId || L.uid("pr"), civ: d.civ || "Dr", prenom: d.prenom, nom: d.nom, tel: d.tel,
-    licence: (d.licence || "").toUpperCase().trim(), specialite: d.specialite, experience: Number(d.experience) || 0, bio: d.bio || "", cabinet: d.cabinet || "", clinique: d.clinique || "", langues: d.langues || ["FR"],
+    licence: (d.licence || "").toUpperCase().trim(), specialite: d.specialite, dateObtention: d.dateObtention || "", bio: d.bio || "", cabinet: d.cabinet || "", clinique: d.clinique || "", langues: d.langues || ["FR"],
     statut: "en_attente", motifRefus: "", idMetier: null, createdAt: now, deleted: false, deletionRequestedAt: null,
     pieces: { cv: null, diplome: null }, honoraires: { cabinet: 0, video: 0 }, semaine: JSON.parse(JSON.stringify(C.semaineDefaut)),
     notifs: [], tickets: [], sentKeys: {}, consents: [{ type: "cgu", version: C.cgu.version, at: now }],
@@ -78,6 +78,22 @@
   L.validE164 = (n) => /^\+[1-9]\d{7,14}$/.test((n || "").replace(/[\s.\-()]/g, ""));
   L.validLicence = (l) => /^[A-Z]{2}-[A-Z]{3}-\d{5}$/.test((l || "").toUpperCase().trim());
   L.pwdOk = (p) => (p || "").length >= 8 && /\d/.test(p) && /[A-Za-zÀ-ÿ]/.test(p);
+  // Années d'expérience : jamais saisies ni stockées, toujours calculées depuis la date d'obtention du diplôme
+  // (années révolues à la date du jour : on gagne une année à chaque anniversaire de l'obtention).
+  L.experience = (iso, now) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return null;
+    const [y, m, d] = iso.split("-").map(Number), n = new Date(now);
+    let xp = n.getUTCFullYear() - y;
+    if (n.getUTCMonth() + 1 < m || (n.getUTCMonth() + 1 === m && n.getUTCDate() < d)) xp--;
+    return Math.max(0, xp);
+  };
+  L.xpLabel = (xp) => (xp == null ? "" : xp < 1 ? "moins d'un an d'expérience" : xp === 1 ? "1 an d'expérience" : `${xp} ans d'expérience`);
+  L.checkObtention = (iso, now) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "") || isNaN(Date.parse(iso + "T00:00:00Z"))) return "Date d'obtention requise.";
+    if (Date.parse(iso + "T00:00:00Z") > L.dayStart(now)) return "La date ne peut pas être dans le futur.";
+    if (L.experience(iso, now) > 60) return "Date trop ancienne (plus de 60 ans).";
+    return "";
+  };
   L.STATUT_COMPTE = { en_attente: "En attente de validation", actif: "Vérifié et actif", refuse: "Refusé", a_verifier: "À vérifier" };
   // Tant que YODAN n'a pas validé : ni agenda, ni rendez-vous, ni dossiers. « À vérifier » (après modification) : retiré de l'annuaire seulement (hypothèse).
   L.canWork = (acc) => acc.statut === "actif" || acc.statut === "a_verifier";
@@ -92,8 +108,7 @@
     if (!L.validLicence(d.licence)) e.licence = "Format attendu : CI-PSY-01234.";
     else if (Object.values(state.accounts).some((a) => a.licence === d.licence.toUpperCase().trim())) e.licence = "Ce numéro de licence est déjà enregistré.";
     if (!L.SPECIALITES.includes(d.specialite)) e.specialite = "Choisissez une spécialité.";
-    const xp = Number(d.experience);
-    if (d.experience === "" || !(xp >= 0 && xp <= 60)) e.experience = "Entre 0 et 60 ans.";
+    const eo = L.checkObtention(d.dateObtention, state.now); if (eo) e.dateObtention = eo;
     if (d.pwd !== undefined && !L.pwdOk(d.pwd)) e.pwd = "8 caractères minimum, avec une lettre et un chiffre.";
     return e;
   };
@@ -105,6 +120,20 @@
     if (!(sizeMo > 0) || sizeMo > max) return err(`Fichier trop lourd : ${max} Mo maximum.`);
     return { ok: true };
   };
+  // Photo de profil (facultative, publique dans l'annuaire) : format + taille, puis antivirus ; on ne garde qu'une miniature recadrée.
+  L.checkPhoto = (name, sizeMo) => {
+    const ext = ((name || "").split(".").pop() || "").toLowerCase();
+    if (!C.pieces.formatsPhoto.includes(ext)) return err("Format refusé : JPG, PNG ou WebP uniquement.");
+    if (!(sizeMo > 0) || sizeMo > C.pieces.photoMo) return err(`Photo trop lourde : ${C.pieces.photoMo} Mo maximum.`);
+    return { ok: true };
+  };
+  L.setPhoto = (acc, src, scan, now) => {
+    if (scan !== "ok") return err("Menace détectée : photo refusée, non enregistrée.", 422);
+    if (!/^data:image\/(jpeg|png|webp|svg\+xml);/.test(src || "")) return err("Image illisible.", 422);
+    acc.photo = { src, at: now };
+    return { ok: true };
+  };
+  L.removePhoto = (acc) => { acc.photo = null; return { ok: true }; };
   L.register = (state, d, pieces, now) => {
     const e = L.registerCheck(state, d);
     if (Object.keys(e).length) return { ok: false, errors: e };
@@ -134,13 +163,14 @@
     L.notify(state, acc, { type: "compte", title: "Dossier refusé", body: `Motif : ${acc.motifRefus}`, lock: "LAMIFI : une décision concerne votre dossier praticien.", transactional: true }, now);
     return { ok: true };
   };
-  // Modifier licence ou spécialité repasse le compte « À vérifier ».
-  L.updateProfile = (acc, d) => {
-    const sensible = (d.licence !== undefined && d.licence.toUpperCase().trim() !== acc.licence) || (d.specialite !== undefined && d.specialite !== acc.specialite);
+  // Modifier licence, spécialité ou date d'obtention du diplôme repasse le compte « À vérifier » (YODAN contrôle à nouveau).
+  L.updateProfile = (acc, d, now) => {
+    const sensible = (d.licence !== undefined && d.licence.toUpperCase().trim() !== acc.licence) || (d.specialite !== undefined && d.specialite !== acc.specialite) || (d.dateObtention !== undefined && d.dateObtention !== acc.dateObtention);
+    if (d.dateObtention !== undefined) { const eo = L.checkObtention(d.dateObtention, now); if (eo) return err(eo); }
     if (d.licence !== undefined && !L.validLicence(d.licence)) return err("Format de licence attendu : CI-PSY-01234.");
     ["bio", "cabinet", "clinique", "tel"].forEach((k) => { if (d[k] !== undefined) acc[k] = String(d[k]).trim(); });
     if (d.langues !== undefined) acc.langues = [].concat(d.langues).filter(Boolean);
-    if (d.experience !== undefined) acc.experience = Math.max(0, Math.min(60, Number(d.experience) || 0));
+    if (d.dateObtention !== undefined) acc.dateObtention = d.dateObtention;
     if (d.licence !== undefined) acc.licence = d.licence.toUpperCase().trim();
     if (d.specialite !== undefined) acc.specialite = d.specialite;
     if (sensible && acc.statut === "actif") acc.statut = "a_verifier";
@@ -164,7 +194,7 @@
   };
   L.exportData = (state, acc, now) => {
     acc.exportAt = now;
-    return { identite: { prenom: acc.prenom, nom: acc.nom, email: acc.email, tel: acc.tel }, profil: { licence: acc.licence, specialite: acc.specialite, experience: acc.experience, bio: acc.bio, langues: acc.langues }, honoraires: acc.honoraires, consentements: acc.consents, genereLe: L.fmtDT(now), note: "Export fictif (maquette). Les dossiers patients n'en font pas partie : ils appartiennent aux patients." };
+    return { identite: { prenom: acc.prenom, nom: acc.nom, email: acc.email, tel: acc.tel }, profil: { licence: acc.licence, specialite: acc.specialite, dateObtention: acc.dateObtention, experience_calculee: L.xpLabel(L.experience(acc.dateObtention, now)), bio: acc.bio, langues: acc.langues }, honoraires: acc.honoraires, photo: acc.photo ? { ajoutee_le: L.fmtDT(acc.photo.at), image: "miniature 320×320 px (jointe au fichier d'export)" } : null, consentements: acc.consents, genereLe: L.fmtDT(now), note: "Export fictif (maquette). Les dossiers patients n'en font pas partie : ils appartiennent aux patients." };
   };
   L.requestDeletion = (state, acc, now) => {
     const futurs = state.bookings.filter((b) => b.prId === acc.prId && ["En attente", "Confirmé"].includes(b.status) && b.start > now).length;
@@ -467,4 +497,22 @@
   };
   L.advance = (state, ms) => { const target = state.now + ms; while (state.now < target) { state.now = Math.min(target, state.now + 15 * MIN); L.tick(state, state.now); } };
   L.setNow = (state, t) => { if (t > state.now) L.advance(state, t - state.now); };
+  // Saut à une date/heure choisie dans le tiroir « Maquette ».
+  // Avancer : le temps s'écoule normalement (rappels, expirations…). Reculer : impossible sans incohérence
+  // (séances « terminées » redevenues futures, rappels déjà partis) → on régénère la démo puis on avance jusqu'à la date.
+  L.SAUT_MAX_JOURS = 120;
+  L.planSaut = (now, t) => {
+    if (!Number.isFinite(t)) return { ok: false, err: "Date ou heure invalide." };
+    if (t < L.START) return { ok: false, err: "La démo commence le " + L.fmtDT(L.START) + " : choisissez une date ultérieure." };
+    if (t > L.START + L.SAUT_MAX_JOURS * D) return { ok: false, err: "Au plus " + L.SAUT_MAX_JOURS + " jours après le début de la démo (" + L.fmtDT(L.START + L.SAUT_MAX_JOURS * D) + ")." };
+    return { ok: true, mode: t > now ? "avance" : t < now ? "retour" : "identique" };
+  };
+  L.sauterA = (state, t, seed) => {
+    const p = L.planSaut(state.now, t);
+    if (!p.ok) return p;
+    let s = state;
+    if (p.mode === "retour") { s = seed(); if (state.session && s.accounts[state.session.email]) s.session = { email: state.session.email, since: s.now }; s.online = state.online; }
+    L.setNow(s, t);
+    return { ok: true, mode: p.mode, state: s };
+  };
 })(window.LAMIFI);

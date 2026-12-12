@@ -958,3 +958,35 @@ pre.json { background: #0F1D2B; color: #D6E4F2; border-radius: 12px; padding: .8
 .public-inner.signup { max-width: 660px; }
 .li-row .grow small .ic { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin-right: .1rem; }
 .nw { white-space: nowrap; }
+
+/* Bouton « rejoindre la séance » (12/12/2026) : gris tant que la salle est fermée, vert dès 10 min avant. */
+.btn.join .ic { width: 18px; height: 18px; }
+.btn.join.off, .btn.join.off:disabled { background: #E4E8ED; border-color: #E4E8ED; color: #56616C; opacity: 1; cursor: not-allowed; box-shadow: none; }
+.btn.join.on { background: var(--vert); border-color: var(--vert); color: #fff; }
+.btn.join.on:hover { background: #17713d; border-color: #17713d; }
+.confirm-join { text-align: center; } .confirm-join .modal-actions { justify-content: center; flex-wrap: wrap; }
+.confid { width: 56px; height: 56px; border-radius: 18px; background: var(--vert-soft); color: var(--vert); display: grid; place-items: center; margin: 0 auto .6rem; }
+.confid .ic { width: 28px; height: 28px; }
+
+/* Photo de profil praticien (12/12/2026) */
+.avatar, .pc-av, .pr-av { overflow: hidden; }
+.avatar { display: inline-grid; place-items: center; padding: 0; }
+.avatar img, .pc-av img, .pr-av img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.photo-edit { display: flex; gap: 1rem; align-items: flex-start; padding-bottom: .9rem; border-bottom: 1px solid var(--line); }
+.photo-edit .pr-av.xl { width: 96px; height: 96px; font-size: 1.9rem; }
+.photo-edit strong, .photo-edit .grow > small { display: block; }
+.photo-edit label.btn { cursor: pointer; }
+#stage.device-mobile .photo-edit { flex-direction: column; align-items: center; text-align: center; } #stage.device-mobile .photo-edit .row { justify-content: center; }
+
+/* Tiroir « Maquette » : date et heure personnalisées */
+.sim-goto { display: flex; gap: .4rem; margin-top: .55rem; }
+.sim-goto input { flex: 1; min-width: 0; border: 1.5px solid var(--field); border-radius: 10px; padding: .3rem .5rem; font-size: .86rem; background: #fff; }
+.sim-goto + small { display: block; margin-top: .3rem; font-size: .74rem; }
+
+/* Date d'obtention + années d'expérience calculées (12/12/2026) */
+.obt-row { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+.obt-row input { flex: 1 1 160px; min-width: 0; }
+.obt-xp { flex: none; background: var(--blue-soft); color: var(--primary); font-weight: 600; font-size: .84rem; border-radius: 50px; padding: .3rem .8rem; }
+.grid2 > .obt-field, .grid2 > .obt-field + .field { grid-column: 1 / -1; }
+.obt-row { flex-wrap: nowrap; } .obt-row input { flex: 0 1 230px; }
+#stage.device-mobile .obt-row { flex-wrap: wrap; }

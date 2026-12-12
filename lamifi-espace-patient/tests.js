@@ -341,6 +341,43 @@
     eq(L.quota(a, "test", s.now).total, avant, "aucun crédit ajouté");
   });
 
+  /* ---------- Bouton « rejoindre » et rappel de confidentialité (12/12/2026) ---------- */
+  test("visio.bouton_gris_puis_vert_10_min_avant", () => {
+    const { s } = fresh(), b = s.bookings.find((x) => x.mode === "video" && x.status === "Programmé" && x.start > s.now + 15 * MIN);
+    ok(!L.canJoin(b, b.start - 11 * MIN), "11 min avant : fermé"); ok(L.canJoin(b, b.start - 10 * MIN), "10 min avant : ouvert");
+    if (!window.APP || !window.APP.joinBtn) return; // rendu du bouton : vérifié dans le navigateur
+    const off = window.APP.joinBtn(b, L.canJoin(b, b.start - 11 * MIN)), on = window.APP.joinBtn(b, L.canJoin(b, b.start - 10 * MIN));
+    ok(/join off/.test(off) && /disabled/.test(off) && /class="ic/.test(off), "gris, inactif, avec caméra");
+    ok(/join on/.test(on) && !/disabled/.test(on) && /class="ic/.test(on) && /join-ask/.test(on), "vert, actif, avec caméra, passe par le rappel");
+  });
+  test("visio.rappel_de_confidentialite_avant_d_entrer", () => {
+    if (!window.APP || !window.APP.act["join-ask"]) return;
+    ok(/confidentielle/.test(window.APP.CONFIDENTIALITE) && /informations personnelles/.test(window.APP.CONFIDENTIALITE), "texte du rappel");
+  });
+
+  /* ---------- Date et heure personnalisées (tiroir « Maquette ») ---------- */
+  test("temps.saut_date_bornes", () => {
+    const { s } = fresh();
+    ok(!L.planSaut(s.now, L.START - MIN).ok, "pas avant le début de la démo");
+    ok(L.planSaut(s.now, L.START + L.SAUT_MAX_JOURS * D).ok, "borne haute incluse");
+    ok(!L.planSaut(s.now, L.START + L.SAUT_MAX_JOURS * D + MIN).ok, "au-delà refusé");
+    ok(!L.planSaut(s.now, NaN).ok, "saisie invalide");
+  });
+  test("temps.saut_avant_fait_passer_le_temps", () => {
+    const { s } = fresh(), t = s.now + 3 * D + 17 * MIN;
+    const r = L.sauterA(s, t, L.seed);
+    eq(r.mode, "avance"); ok(r.state === s, "même jeu de données"); eq(s.now, t, "heure exacte, à la minute");
+  });
+  test("temps.saut_arriere_regenere_sans_incoherence", () => {
+    const { s } = fresh(), email = s.session && s.session.email;
+    L.setNow(s, s.now + 10 * D); const t = L.START + 2 * D + 30 * MIN;
+    const r = L.sauterA(s, t, L.seed);
+    eq(r.mode, "retour"); ok(r.state !== s, "données régénérées"); eq(r.state.now, t);
+    eq(r.state.session ? r.state.session.email : undefined, email || undefined, "même compte connecté");
+    const witness = L.seed(); L.setNow(witness, t);
+    eq(r.state.bookings.map((b) => b.status), witness.bookings.map((b) => b.status), "identique à une démo qui aurait avancé jusqu'à cette date");
+  });
+
   /* ---------- Exécution ---------- */
   const run = () => {
     const out = T.map(([name, fn]) => { try { fn(); return { name, ok: true }; } catch (e) { return { name, ok: false, err: e.message }; } });

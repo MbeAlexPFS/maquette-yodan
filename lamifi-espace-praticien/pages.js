@@ -14,10 +14,14 @@
   const modeTxt = (m) => (m === "video" ? "Téléconsultation" : "Cabinet");
   const modeIc = (m) => A.svg(m === "video" ? "video" : "pin");
   A.head = head; A.tabs = tabs; A.relDay = relDay; A.patAv = patAv; A.modeTxt = modeTxt;
-  A.profileCard = (a) => { const st = L.avisStats(S(), a.prId); return `<section class="profile-card"><span class="pc-av">${esc(a.prenom[0] + a.nom.replace(/[^A-Z]/g, "")[0])}</span><div class="grow"><strong>${esc(L.prName(a))}</strong><small>${esc(a.specialite)}${a.idMetier ? " · " + esc(a.idMetier) : ""}</small><span class="pc-chip">${A.svg(a.statut === "actif" ? "shield" : "clock")} ${esc(L.STATUT_COMPTE[a.statut])}${st.n ? ` · ★ ${st.moyenne}` : ""}</span></div></section>`; };
+  A.profileCard = (a) => { const st = L.avisStats(S(), a.prId); return `<section class="profile-card"><span class="pc-av">${A.prAvInner(a)}</span><div class="grow"><strong>${esc(L.prName(a))}</strong><small>${esc(a.specialite)}${a.idMetier ? " · " + esc(a.idMetier) : ""}</small><span class="pc-chip">${A.svg(a.statut === "actif" ? "shield" : "clock")} ${esc(L.STATUT_COMPTE[a.statut])}${st.n ? ` · ★ ${st.moyenne}` : ""}</span></div></section>`; };
   A.setRow = (route, tab, ic, col, title, sub, extra, back) => `<a href="#" class="li-row set-row" data-a="go" data-r="${route}" ${tab ? `data-tab="${tab}"` : ""} data-back="${back || ui.route}"><span class="dot-ic ${col}">${A.svg(ic)}</span><span class="grow"><strong>${title}</strong>${sub ? `<small class="muted">${sub}</small>` : ""}</span>${extra || ""}<span class="chev">${A.svg("chevron")}</span></a>`;
   const rdvRow = (b, opts) => { const p = L.patient(S(), b.patientId); return `<a href="#" class="li-row" data-a="go" data-r="rdv" data-id="${b.id}" data-back="${ui.route}"><span class="time-col"><strong>${L.fmtT(b.start)}</strong><small>${b.dur} min</small></span>${patAv(p)}<span class="grow"><strong>${esc(L.patName(p))}</strong><small class="muted"><span class="nw">${modeIc(b.mode)} ${A.mobile() && b.mode === "video" ? "Vidéo" : modeTxt(b.mode)}</span> · ${esc(b.motif)}${opts && opts.date ? " · " + relDay(b.start) : ""}</small></span>${A.statusChip(b.status)}</a>`; };
   A.rdvRow = rdvRow;
+  // Bouton « ouvrir la salle » : gris tant que la salle est fermée, vert dès qu'elle ouvre (10 min avant) — même règle que L.joinCheck.
+  A.joinBtn = (b, open, cls, back) => open
+    ? `<button type="button" class="btn join on ${cls || ""}" data-a="go" data-r="visio" data-id="${b.id}" data-back="${back || ""}">${A.svg("video")} ${b.status === "En cours" ? "Revenir dans la salle" : "Ouvrir la salle"}</button>`
+    : `<button type="button" class="btn join off ${cls || ""}" disabled>${A.svg("video")} Salle ouverte à ${L.fmtT(b.start - C.accesVisioAvantMin * MIN)}</button>`;
 
   /* ============================== TABLEAU DE BORD ============================== */
   A.titles.accueil = "Tableau de bord";
@@ -46,7 +50,7 @@
         <section>
           ${next ? `<div class="next-card pro"><div class="between"><span class="chip ${next.status === "En cours" ? "violet" : "blue"}">${next.status === "En cours" ? "En cours" : "Prochaine séance"}</span><small class="muted">${relDay(next.start)} · ${L.fmtT(next.start)}</small></div>
             <div class="row mt">${patAv(L.patient(S(), next.patientId), "lg")}<div class="grow"><strong class="big-name">${esc(L.patName(L.patient(S(), next.patientId)))}</strong><small class="muted">${modeIc(next.mode)} ${modeTxt(next.mode)} · ${esc(next.motif)}</small></div></div>
-            <div class="row mt">${next.mode === "video" ? (join ? `<button class="btn primary grow" data-a="go" data-r="visio" data-id="${next.id}" data-back="accueil">${A.svg("video")} Ouvrir la salle</button>` : `<button class="btn soft grow" disabled>Salle ouverte à ${L.fmtT(next.start - C.accesVisioAvantMin * MIN)}</button>`) : `<button class="btn soft grow" data-a="go" data-r="rdv" data-id="${next.id}" data-back="accueil">Voir le rendez-vous</button>`}
+            <div class="row mt">${next.mode === "video" ? A.joinBtn(next, join, "grow", "accueil") : `<button class="btn soft grow" data-a="go" data-r="rdv" data-id="${next.id}" data-back="accueil">Voir le rendez-vous</button>`}
               <button class="btn ghost" data-a="pat-open" data-id="${next.patientId}">${A.svg("folder")} Dossier</button></div>
             ${next.mode === "video" && !join ? A.sim("time-to", `Aller à ${L.fmtT(next.start - C.accesVisioAvantMin * MIN)} (ouverture de la salle)`, { t: next.start - C.accesVisioAvantMin * MIN }) : ""}</div>` : `<div class="empty-state">${A.svg("sun")}<strong>Aucune séance à venir</strong></div>`}
           <div class="sec-head"><h2>Aujourd'hui</h2><button class="link small" data-a="go" data-r="agenda">Agenda complet</button></div>
@@ -223,7 +227,7 @@ ${!free ? `<div class="banner warn"><span class="dot-ic orange">${A.svg("calenda
     const can = (to) => (L.TRANSITIONS[b.status] || []).includes(to);
     const acts = [];
     if (b.status === "En attente") acts.push(`<button class="btn primary" data-a="rdv-confirm" data-id="${b.id}">${A.svg("check")} Confirmer</button>`, `<button class="btn ghost" data-a="rdv-refuse" data-id="${b.id}">Refuser</button>`);
-    if (b.mode === "video" && ["Confirmé", "En cours"].includes(b.status)) acts.push(A.mobile() ? `<span class="small muted">${A.svg("video")} Téléconsultation sur le web uniquement</span>` : join.ok ? `<button class="btn primary" data-a="go" data-r="visio" data-id="${b.id}" data-back="rdv">${A.svg("video")} ${b.status === "En cours" ? "Revenir dans la salle" : "Ouvrir la salle"}</button>` : `<button class="btn soft" disabled>Salle ouverte à ${L.fmtT(b.start - C.accesVisioAvantMin * MIN)}</button>`);
+    if (b.mode === "video" && ["Confirmé", "En cours"].includes(b.status)) acts.push(A.mobile() ? `<span class="small muted">${A.svg("video")} Téléconsultation sur le web uniquement</span>` : A.joinBtn(b, join.ok, "", "rdv"));
     if (b.status === "Confirmé" && b.mode === "cabinet" && n >= b.start) acts.push(`<button class="btn primary" data-a="rdv-close" data-id="${b.id}" data-v="Terminé">${A.svg("check")} Séance terminée</button>`);
     if (can("Absent") && b.status === "Confirmé" && n >= b.start + (b.mode === "video" ? C.absentApresMin * MIN : 0)) acts.push(`<button class="btn ghost" data-a="rdv-close" data-id="${b.id}" data-v="Absent">Patient absent</button>`);
     if (["En attente", "Confirmé"].includes(b.status) && b.start > n) acts.push(`<button class="btn ghost" data-a="rdv-report" data-id="${b.id}">Reporter</button>`, `<button class="btn ghost danger-txt" data-a="rdv-cancel" data-id="${b.id}">Annuler</button>`);

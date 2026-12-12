@@ -790,3 +790,17 @@ small.err, p.err { color: var(--rouge); }
 .li-row .between small { white-space: nowrap; flex: none; margin-left: .4rem; }
 .card.compact .linechart { max-height: 220px; width: 100%; display: block; } #stage:not(.device-mobile) .content .res-hero, #stage:not(.device-mobile) .content .card.compact { max-width: 760px; }
 .toast.err, .toast.warn, .toast.info { color: #fff; font-weight: 400; font-size: .9rem; }
+
+/* Bouton « rejoindre la séance » (12/12/2026) : gris tant que la salle est fermée, vert dès 10 min avant. */
+.btn.join .ic { width: 18px; height: 18px; }
+.btn.join.off, .btn.join.off:disabled { background: #E4E8ED; border-color: #E4E8ED; color: #56616C; opacity: 1; cursor: not-allowed; box-shadow: none; }
+.btn.join.on { background: var(--vert); border-color: var(--vert); color: #fff; }
+.btn.join.on:hover { background: #17713d; border-color: #17713d; }
+.confirm-join { text-align: center; } .confirm-join .modal-actions { justify-content: center; flex-wrap: wrap; }
+.confid { width: 56px; height: 56px; border-radius: 18px; background: var(--vert-soft); color: var(--vert); display: grid; place-items: center; margin: 0 auto .6rem; }
+.confid .ic { width: 28px; height: 28px; }
+
+/* Tiroir « Maquette » : date et heure personnalisées */
+.sim-goto { display: flex; gap: .4rem; margin-top: .55rem; }
+.sim-goto input { flex: 1; min-width: 0; border: 1.5px solid var(--field); border-radius: 10px; padding: .3rem .5rem; font-size: .86rem; background: #fff; }
+.sim-goto + small { display: block; margin-top: .3rem; font-size: .74rem; }

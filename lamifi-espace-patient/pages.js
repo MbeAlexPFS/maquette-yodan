@@ -9,6 +9,16 @@
   const S = () => A.S;
   const now = () => A.S.now;
   const ui = A.ui;
+  // Bouton « rejoindre » : gris tant que la salle est fermée, vert dès qu'elle ouvre (10 min avant) — même règle que L.canJoin.
+  A.joinBtn = (b, open, cls, back) => open
+    ? `<button type="button" class="btn join on ${cls || ""}" data-a="join-ask" data-id="${b.id}" data-back="${back || ""}">${A.svg("video")} Rejoindre la séance</button>`
+    : `<button type="button" class="btn join off ${cls || ""}" disabled>${A.svg("video")} Salle ouverte à ${L.fmtT(b.start - C.accesVisioAvantMin * MIN)}</button>`;
+  // Rappel de confidentialité avant d'entrer dans la salle (une fois par séance et par visite).
+  ui.joinOk = ui.joinOk || {};
+  A.CONFIDENTIALITE = "Votre consultation est confidentielle : installez-vous dans un espace à l'abri pour ne pas exposer vos informations personnelles.";
+  A.act["join-ask"] = (d) => A.modal(() => `<div class="confid">${A.svg("shield")}</div><h2>Avant d'entrer</h2><p>${A.CONFIDENTIALITE}</p>
+    <div class="modal-actions"><button class="btn ghost" data-a="close">Plus tard</button><button class="btn join on" data-a="join-ok" data-id="${d.id}" data-back="${d.back || ""}" ${d.enter ? 'data-enter="1"' : ""}>${A.svg("video")} J'ai compris, rejoindre</button></div>`, { cls: "confirm-join" });
+  A.act["join-ok"] = (d) => { ui.joinOk[d.id] = true; ui.modal = null; if (d.enter) A.act["v-enter"](); else A.go("visio", { id: d.id, back: d.back || "rdv" }); };
   const tabs = (route, cur, list, extra) => `<div class="tabs" role="tablist">${list.map(([k, l]) => `<button type="button" role="tab" aria-selected="${cur === k}" class="${cur === k ? "on" : ""}" data-a="go" data-r="${route}" data-tab="${k}" ${extra || ""}>${l}</button>`).join("")}</div>`;
   const head = (t, lead, right) => `<div class="page-head"><div><h1>${t}</h1>${lead ? `<p class="lead">${lead}</p>` : ""}</div>${right || ""}</div>`;
   const AV_COLORS = 6;
@@ -45,7 +55,7 @@
       nextHtml = `<div class="next-card">
         <div class="row">${prAvatar(p)}<div class="grow"><small class="eyebrow">Prochain rendez-vous</small><strong>${esc(L.prName(p))}</strong><small class="muted">${esc(p.specialite)}</small></div></div>
         <div class="next-meta"><span>${A.svg("calendar")}${relDay(next.start)}</span><span>${A.svg("clock")}${L.fmtT(next.start)}</span><span>${A.svg(next.mode === "video" ? "video" : "pin")}${next.mode === "video" ? "Vidéo" : "Cabinet"}</span></div>
-        ${next.mode === "video" ? (join ? `<button class="btn primary block" data-a="go" data-r="visio" data-id="${next.id}" data-back="accueil">${A.svg("video")} Rejoindre la séance</button>` : `<button class="btn soft block" data-a="go" data-r="rdv">Salle ouverte à ${L.fmtT(next.start - C.accesVisioAvantMin * MIN)}</button>`) : `<button class="btn soft block" data-a="go" data-r="rdv">Voir le rendez-vous</button>`}
+        ${next.mode === "video" ? A.joinBtn(next, join, "block", "accueil") : `<button class="btn soft block" data-a="go" data-r="rdv">Voir le rendez-vous</button>`}
         ${next.mode === "video" && !join ? A.sim("time-to", `Aller à ${L.fmtT(next.start - C.accesVisioAvantMin * MIN)} (ouverture de la salle)`, { t: next.start - C.accesVisioAvantMin * MIN }) : ""}</div>`;
     }
     const shortcuts = [["praticiens", "search", "Consulter", "c-blue"], ["tests", "clipboard", "Faire un test", "c-orange"], ["ecoute", "phone", "Écoute", "c-teal"], ["urgences", "sos", "Urgence", "c-red"]];
@@ -220,7 +230,7 @@
       <small class="muted">${esc(p.specialite)}${b.reports ? ` · reporté ${b.reports}×` : ""}</small>
       <span class="next-meta mt-xs"><span>${A.svg("calendar")}${relDay(b.start)}</span><span>${A.svg("clock")}${L.fmtT(b.start)}</span><span>${A.svg(b.mode === "video" ? "video" : "pin")}${b.mode === "video" ? "Vidéo" : "Cabinet"}</span></span></div></div>
       <div class="row wrap mt">
-        ${join ? `<button class="btn primary small" data-a="go" data-r="visio" data-id="${b.id}" data-back="rdv">${A.svg("video")} Rejoindre</button>` : ""}
+        ${b.mode === "video" && L.activeStatus(b.status) && b.start + 60 * MIN > n ? A.joinBtn(b, join, "small", "rdv") : ""}
         ${b.status === "Programmé" && b.start > n ? `${pol.report ? `<button class="btn soft small" data-a="rdv-report" data-id="${b.id}">Reporter</button>` : ""}<button class="btn ghost small" data-a="rdv-cancel" data-id="${b.id}">Annuler</button>` : ""}
         ${L.canReview(b) ? `<button class="btn primary small" data-a="review" data-id="${b.id}">${A.svg("star")} Évaluer</button>` : ""}
         ${rv ? A.chip(rv.statut === "Publié" ? "green" : rv.statut === "Refusé" ? "grey" : "orange", `Avis ${rv.note}★ · ${rv.statut}`) : ""}
@@ -328,6 +338,7 @@
   A.act["v-perm"] = (d) => { V().perm = d.v; A.render(); };
   A.act["v-audio-only"] = () => { const v = V(); v.audioOnly = true; v.cam = false; v.perm = "ok"; A.toast("Audio seul activé."); A.render(); };
   A.act["v-enter"] = () => {
+    if (!ui.joinOk[V().id]) return A.act["join-ask"]({ id: V().id, enter: 1 }); // arrivée directe (lien, notification) : le rappel s'affiche quand même
     const v = V(), b = S().bookings.find((x) => x.id === v.id); v.phase = b.status === "En cours" ? "appel" : "attente"; A.render();
     // Simulation : le praticien rejoint seul après quelques secondes (forçable depuis le tiroir « Maquette »).
     if (v.phase === "attente") setTimeout(() => { if (ui.visio === v && v.phase === "attente" && ui.route === "visio") A.act["v-pr-join"](); }, 6000);

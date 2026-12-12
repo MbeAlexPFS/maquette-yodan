@@ -627,4 +627,22 @@
     while (state.now < target) { state.now = Math.min(target, state.now + step); L.tick(state, state.now); }
   };
   L.setNow = (state, t) => { if (t > state.now) L.advance(state, t - state.now); };
+  // Saut à une date/heure choisie dans le tiroir « Maquette ».
+  // Avancer : le temps s'écoule normalement (rappels, expirations…). Reculer : impossible sans incohérence
+  // (séances « terminées » redevenues futures, rappels déjà partis) → on régénère la démo puis on avance jusqu'à la date.
+  L.SAUT_MAX_JOURS = 120;
+  L.planSaut = (now, t) => {
+    if (!Number.isFinite(t)) return { ok: false, err: "Date ou heure invalide." };
+    if (t < L.START) return { ok: false, err: "La démo commence le " + L.fmtDT(L.START) + " : choisissez une date ultérieure." };
+    if (t > L.START + L.SAUT_MAX_JOURS * D) return { ok: false, err: "Au plus " + L.SAUT_MAX_JOURS + " jours après le début de la démo (" + L.fmtDT(L.START + L.SAUT_MAX_JOURS * D) + ")." };
+    return { ok: true, mode: t > now ? "avance" : t < now ? "retour" : "identique" };
+  };
+  L.sauterA = (state, t, seed) => {
+    const p = L.planSaut(state.now, t);
+    if (!p.ok) return p;
+    let s = state;
+    if (p.mode === "retour") { s = seed(); if (state.session && s.accounts[state.session.email]) s.session = { email: state.session.email, since: s.now }; s.online = state.online; }
+    L.setNow(s, t);
+    return { ok: true, mode: p.mode, state: s };
+  };
 })(window.LAMIFI);

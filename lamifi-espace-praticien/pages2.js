@@ -204,14 +204,19 @@
     let body = "";
     if (tab === "profil") {
       const st = L.avisStats(S(), a.prId), pub = L.publication(S(), a, now());
+      const ph = ui.photoUp;
       body = `<div class="grid2 sem"><form data-f="profil" class="card stack"><h3>Modifier</h3>
+        <div class="photo-edit"><span class="pr-av xl av-${L.hash(a.prId) % 6}">${A.prAvInner(a)}</span><div class="grow"><strong>Photo de profil</strong><small class="muted">Facultative · visible par les patients dans l'annuaire. Photo professionnelle, visage bien visible.</small>
+          <div class="row wrap mt"><label class="btn small soft">${A.svg("upload")} ${a.photo ? "Changer" : "Ajouter une photo"}<input type="file" accept=".jpg,.jpeg,.png,.webp" data-c="photo-file" data-live="change" hidden></label>${a.photo ? `<button type="button" class="btn small ghost danger-txt" data-a="photo-del">Retirer</button>` : ""}</div>
+          ${ph ? `<small class="${ph.err || ph.status === "ko" ? "err" : "hint"}" role="status">${ph.err ? "✕ " + esc(ph.err) : ph.status === "scan" ? "⏳ Analyse antivirus…" : ph.status === "ko" ? "✕ Menace détectée : photo refusée, non enregistrée." : "✓ Photo enregistrée"}</small>` : `<small class="hint">JPG, PNG ou WebP · ${C.pieces.photoMo} Mo max · recadrée en carré.</small>`}</div></div>
         <div class="grid2"><label class="field"><span>Spécialité</span><select name="specialite">${L.SPECIALITES.map((s) => `<option ${a.specialite === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="field"><span>N° de licence</span><input name="licence" value="${esc(a.licence)}" required></label></div>
-        <p class="small muted">${A.svg("shield")} Changer de spécialité ou de licence repasse le compte « À vérifier » : vous êtes retiré(e) de l'annuaire le temps du contrôle.</p>
+        <p class="small muted">${A.svg("shield")} Changer de spécialité, de licence ou de date d'obtention repasse le compte « À vérifier » : vous êtes retiré(e) de l'annuaire le temps du contrôle.</p>
         <label class="field"><span>Bio</span><textarea name="bio" rows="3" maxlength="400">${esc(a.bio)}</textarea></label>
-        <div class="grid2"><label class="field"><span>Années d'expérience</span><input type="number" name="experience" min="0" max="60" value="${a.experience}"></label><label class="field"><span>Cabinet</span><input name="cabinet" value="${esc(a.cabinet)}"></label></div>
+        <div class="grid2">${A.obtField(a.dateObtention)}<label class="field"><span>Cabinet</span><input name="cabinet" value="${esc(a.cabinet)}"></label></div>
         <div class="field"><span>Langues</span><div class="chips-wrap">${L.LANGUES.map((l) => `<label class="fchip check-chip"><input type="checkbox" name="langues" value="${l}" ${a.langues.includes(l) ? "checked" : ""}> ${l === "FR" ? "Français" : "English"}</label>`).join("")}</div></div>
         <button class="btn primary">Enregistrer</button></form>
-        <div><h4 class="sec-label">Aperçu dans l'annuaire</h4><div class="card pub-preview"><div class="row">${`<span class="pr-av lg av-${L.hash(a.prId) % 6}">${esc(a.prenom[0] + a.nom.replace(/[^A-Z]/g, "")[0])}</span>`}<div class="grow"><strong>${esc(L.prName(a))}</strong><small class="muted">${esc(a.specialite)} · ${a.experience} ans</small>${st.n ? `<small>★ ${st.moyenne} (${st.n} avis)</small>` : ""}</div></div><p class="small">${esc(a.bio)}</p><div class="chips-wrap">${a.langues.map((l) => A.chip("blue", l)).join("")}${a.honoraires.cabinet ? A.chip("grey", "Cabinet " + L.money(a.honoraires.cabinet)) : ""}${a.honoraires.video ? A.chip("grey", "Vidéo " + L.money(a.honoraires.video)) : ""}</div></div>
+        <div><h4 class="sec-label">Aperçu dans l'annuaire</h4><div class="card pub-preview"><div class="row">${`<span class="pr-av lg av-${L.hash(a.prId) % 6}">${A.prAvInner(a)}</span>`}<div class="grow"><strong>${esc(L.prName(a))}</strong><small class="muted">${esc(a.specialite)} · ${L.xpLabel(L.experience(a.dateObtention, now()))}</small>${st.n ? `<small>★ ${st.moyenne} (${st.n} avis)</small>` : ""}</div></div><p class="small">${esc(a.bio)}</p><div class="chips-wrap">${a.langues.map((l) => A.chip("blue", l)).join("")}${a.honoraires.cabinet ? A.chip("grey", "Cabinet " + L.money(a.honoraires.cabinet)) : ""}${a.honoraires.video ? A.chip("grey", "Vidéo " + L.money(a.honoraires.video)) : ""}</div></div>
+          ${A.sim("photo-sim", "Photo fictive (illustration)", { k: "ok" })}${A.sim("photo-sim", "Photo de 8 Mo (trop lourde)", { k: "lourd" })}${A.sim("photo-sim", "Fichier GIF (format refusé)", { k: "gif" })}${A.sim("photo-sim", "Photo infectée", { k: "virus" })}
           <div class="pub-state ${pub.ok ? "ok" : "ko"}">${A.svg(pub.ok ? "check" : "x")}<div><strong>${pub.ok ? "Publié" : "Non publié"}</strong><small>${pub.ok ? "Honoraires saisis et créneaux disponibles." : pub.manque.map(esc).join(" · ")}</small></div></div></div></div>`;
     }
     if (tab === "honoraires") body = `<form data-f="hono" class="card stack narrow-card"><p class="small muted">Prérequis à la publication dans l'annuaire. Montants TTC payés par le patient.</p>
@@ -225,7 +230,29 @@
       <div class="card danger-zone mt"><h3>Supprimer mon compte</h3><p class="small">Possible une fois vos rendez-vous à venir annulés ou reportés. Les comptes rendus rédigés restent dans les dossiers des patients.</p><button class="btn danger small" data-a="del-account">Demander la suppression…</button></div>`;
     return `${head(CP[tab] || "Mon compte")}${body}`;
   };
-  A.forms.profil = (d) => { const r = L.updateProfile(A.acc(), Object.assign({ langues: [] }, d)); if (!r.ok) return A.fail(r); A.toast(r.sensible ? "Enregistré : votre compte repasse « À vérifier » (retrait temporaire de l'annuaire)." : "Profil enregistré.", r.sensible ? "warn" : "ok"); A.commit(); };
+  // Photo : contrôle format/taille → miniature carrée (canvas) → antivirus simulé → enregistrement.
+  const photoPick = (name, sizeMo, getSrc, virus) => {
+    const c = L.checkPhoto(name, sizeMo), u = ui.photoUp = { status: null, err: null };
+    if (!c.ok) { u.err = c.err; return A.render(); }
+    u.status = "scan"; A.render();
+    getSrc((src) => setTimeout(() => {
+      if (ui.photoUp !== u) return;
+      const r = L.setPhoto(A.acc(), src, virus ? "ko" : "ok", now());
+      if (!r.ok) { u.status = virus ? "ko" : null; u.err = virus ? null : r.err; return A.render(); }
+      u.status = "ok"; A.toast("Photo de profil enregistrée."); A.commit();
+    }, 1200));
+  };
+  const toThumb = (file) => (done) => {
+    const fr = new FileReader();
+    fr.onload = () => { const img = new Image(); img.onload = () => { const px = C.pieces.photoPx, cv = document.createElement("canvas"), side = Math.min(img.width, img.height); cv.width = cv.height = px; cv.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, px, px); done(cv.toDataURL("image/jpeg", 0.85)); }; img.onerror = () => done(""); img.src = fr.result; };
+    fr.readAsDataURL(file);
+  };
+  // Illustration fictive (aucun vrai visage dans la maquette, dépôt public).
+  const demoPhoto = () => "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#CFE3F5"/><stop offset="1" stop-color="#8DB8DF"/></linearGradient></defs><rect width="120" height="120" fill="url(#g)"/><circle cx="60" cy="48" r="22" fill="#2F5F8F"/><path d="M18 120c4-26 22-40 42-40s38 14 42 40z" fill="#2F5F8F"/><path d="M46 92l14 14 14-14" fill="none" stroke="#fff" stroke-width="5"/></svg>');
+  A.change["photo-file"] = (el) => { const f = el.files && el.files[0]; if (f) photoPick(f.name, Math.max(0.01, f.size / 1048576), toThumb(f)); };
+  A.act["photo-sim"] = (d) => d.k === "ok" ? photoPick("photo.png", 0.4, (done) => done(demoPhoto())) : d.k === "lourd" ? photoPick("photo.jpg", 8, null) : d.k === "gif" ? photoPick("animation.gif", 1, null) : photoPick("photo.jpg", 1, (done) => done(demoPhoto()), true);
+  A.act["photo-del"] = () => { L.removePhoto(A.acc()); ui.photoUp = null; A.toast("Photo retirée : vos initiales s'affichent à la place."); A.commit(); };
+  A.forms.profil = (d) => { const r = L.updateProfile(A.acc(), Object.assign({ langues: [] }, d), now()); if (!r.ok) return A.fail(r); A.toast(r.sensible ? "Enregistré : votre compte repasse « À vérifier » (retrait temporaire de l'annuaire)." : "Profil enregistré.", r.sensible ? "warn" : "ok"); A.commit(); };
   A.change["hono-live"] = () => {};
   A.forms.hono = (d) => { const r = L.setHonoraires(A.acc(), d.cabinet, d.video); if (!r.ok) return A.fail(r); A.toast("Honoraires enregistrés."); A.commit(); };
   A.act["dev-revoke"] = (d) => { const a = A.acc(); a.devices = a.devices.filter((x) => x.id !== d.id); A.toast("Appareil déconnecté : sa session est révoquée."); A.commit(); };
@@ -243,7 +270,7 @@
       <div class="grid2">${inp("prenom", "Prénom", "text", 'autocomplete="given-name"')}${inp("nom", "Nom", "text", 'autocomplete="family-name"')}</div>
       <div class="grid2">${inp("email", "E-mail professionnel", "email", 'autocomplete="email"')}${inp("tel", "Téléphone", "tel", 'placeholder="+225 07 00 00 00 00"')}</div>
       <div class="grid2"><label class="field"><span>Spécialité</span><select name="specialite"><option value="">— Choisir —</option>${L.SPECIALITES.map((s) => `<option ${d.specialite === s ? "selected" : ""}>${s}</option>`).join("")}</select>${A.fieldErr(e, "specialite")}</label>${inp("licence", "N° de licence (unique)", "text", 'placeholder="CI-PSY-01234"')}</div>
-      <div class="grid2">${inp("experience", "Années d'expérience", "number", 'min="0" max="60"')}${inp("cabinet", "Cabinet / lieu d'exercice")}</div>
+      <div class="grid2">${A.obtField(d.dateObtention, e)}${inp("cabinet", "Cabinet / lieu d'exercice")}</div>
       <label class="field"><span>Bio (facultatif)</span><textarea name="bio" rows="2" maxlength="400">${esc(d.bio || "")}</textarea></label>
       ${inp("pwd", "Mot de passe", "password", 'autocomplete="new-password"')}
       <button class="btn primary block">Continuer</button>${A.sim("ps-fill", "Remplir avec un profil fictif")}</form>`;
@@ -257,7 +284,10 @@
       <div class="row"><button type="button" class="btn ghost" data-a="pub" data-r="signup" data-step="2">Retour</button><button class="btn primary grow">Envoyer mon dossier</button></div></form>`;
     return `<div class="auth-card wide-card"><div class="auth-logo"><img class="brand-mark" src="logo-yodan-icone.png?v=1" alt=""><strong>LAMIFI</strong><span class="chip blue">Praticien</span></div><h1>Rejoindre LAMIFI</h1>${top}${body}<p class="center"><button type="button" class="link" data-a="pub" data-r="login">J'ai déjà un compte</button></p></div>`;
   };
-  A.act["ps-fill"] = () => { ui.pub.data = Object.assign(ui.pub.data, { prenom: "Koffi", nom: "Démo", email: "koffi.demo" + (Object.keys(S().accounts).length + 1) + "@exemple.test", tel: "+2250700000199", specialite: "Psychologue clinicien", licence: "CI-PSY-0" + (1000 + Object.keys(S().accounts).length), experience: "6", cabinet: "Cabinet fictif, Marcory — Abidjan", pwd: "Demo2026!" }); A.render(); };
+  A.act["ps-fill"] = () => { ui.pub.data = Object.assign(ui.pub.data, { prenom: "Koffi", nom: "Démo", email: "koffi.demo" + (Object.keys(S().accounts).length + 1) + "@exemple.test", tel: "+2250700000199", specialite: "Psychologue clinicien", licence: "CI-PSY-0" + (1000 + Object.keys(S().accounts).length), dateObtention: "2020-10-01", cabinet: "Cabinet fictif, Marcory — Abidjan", pwd: "Demo2026!" }); A.render(); };
+  // Champ « date d'obtention » + années d'expérience calculées à côté, mises à jour pendant la saisie.
+  A.obtField = (val, e) => { const xp = L.experience(val, now()); return `<label class="field obt-field"><span>Date d'obtention du diplôme</span><span class="obt-row"><input type="date" name="dateObtention" value="${esc(val || "")}" max="${new Date(L.dayStart(now())).toISOString().slice(0, 10)}" data-c="obt-live" required aria-describedby="obt-xp"><output id="obt-xp" class="obt-xp" aria-live="polite">${xp == null ? "—" : L.xpLabel(xp)}</output></span>${A.fieldErr(e, "dateObtention")}</label>`; };
+  A.change["obt-live"] = (el) => { const o = el.closest(".obt-field").querySelector(".obt-xp"), xp = L.experience(el.value, now()); o.textContent = xp == null ? "—" : L.checkObtention(el.value, now()) ? "date à vérifier" : L.xpLabel(xp); };
   A.forms.ps1 = (d) => { Object.assign(ui.pub.data, d); const e = L.registerCheck(S(), d); ui.pub.errors = e; if (!Object.keys(e).length) { ui.pub.pwd = d.pwd; ui.pub.step = 2; } A.render(); };
   const pickPiece = (k, name, sizeMo, virus) => { const pc = ui.pub.pieces, c = L.checkPiece(name, sizeMo, "cv"); pc[k] = { name, tailleMo: Math.round(sizeMo * 10) / 10, status: c.ok ? "scan" : "err", err: c.ok ? null : c.err }; A.render(); if (c.ok) setTimeout(() => { if (pc[k] && pc[k].status === "scan") { pc[k].status = virus ? "ko" : "ok"; A.render(); } }, 1000); };
   A.change["ps-file"] = (el) => { const f = el.files && el.files[0]; if (f) pickPiece(el.dataset.k, f.name, Math.max(0.01, f.size / 1048576)); };

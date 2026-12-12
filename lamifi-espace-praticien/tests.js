@@ -51,7 +51,7 @@
     L.validate(s, kou, s.now); ok(L.canWork(kou) && /^PRA-2026-\d{5}$/.test(kou.idMetier), "validé ⇒ identifiant métier");
   });
   test("compte.inscription_unicite_et_formats", () => {
-    const { s } = fresh(), base = { prenom: "A", nom: "B", email: "nouveau@exemple.test", tel: "+2250700000999", specialite: "Psychothérapeute", licence: "CI-PSY-09999", experience: "3", pwd: "Demo2026!" };
+    const { s } = fresh(), base = { prenom: "A", nom: "B", email: "nouveau@exemple.test", tel: "+2250700000999", specialite: "Psychothérapeute", licence: "CI-PSY-09999", dateObtention: "2023-06-30", pwd: "Demo2026!" };
     eq(Object.keys(L.registerCheck(s, base)), [], "valide");
     ok(L.registerCheck(s, Object.assign({}, base, { email: L.DEMO.yao })).email, "e-mail déjà pris");
     ok(L.registerCheck(s, Object.assign({}, base, { licence: "CI-PSY-04512" })).licence, "licence déjà prise");
@@ -299,6 +299,77 @@
     window.APP.nav(u, "cr", { patient: "pat-aicha", back: "patient" });
     const r = window.APP.backOf(u); eq(r.route, "patient"); eq(r.params.id, "pat-aicha", "le retour garde le patient"); eq(r.params.tab, "cr", "et l'onglet");
     window.APP.nav(u, r.route, r.params); eq(window.APP.backOf(u).route, "patients", "puis retour à la liste");
+  });
+
+  test("visio.bouton_gris_puis_vert_10_min_avant", () => {
+    const { s, yao } = fresh(), b = s.bookings.find((x) => x.prId === "yao" && x.patientId === "pat-serge" && x.status === "Confirmé");
+    const open = (t) => L.joinCheck(s, yao, b.id, t, "pc").ok;
+    ok(!open(b.start - 11 * MIN) && open(b.start - 10 * MIN), "ouverture à 10 min");
+    if (!window.APP || !window.APP.joinBtn) return; // rendu du bouton : vérifié dans le navigateur
+    const off = window.APP.joinBtn(b, open(b.start - 11 * MIN)), on = window.APP.joinBtn(b, open(b.start - 10 * MIN));
+    ok(/join off/.test(off) && /disabled/.test(off) && /class="ic/.test(off), "gris, inactif, avec caméra");
+    ok(/join on/.test(on) && !/disabled/.test(on) && /class="ic/.test(on), "vert, actif, avec caméra");
+  });
+
+  /* ---------- Photo de profil (12/12/2026) ---------- */
+  test("compte.photo_formats_taille_et_antivirus", () => {
+    ok(L.checkPhoto("moi.jpg", 2).ok); ok(L.checkPhoto("moi.webp", 5).ok, "5 Mo pile accepté");
+    ok(!L.checkPhoto("moi.png", 5.1).ok, "> 5 Mo"); ok(!L.checkPhoto("anim.gif", 1).ok, "GIF refusé"); ok(!L.checkPhoto("moi.pdf", 1).ok, "PDF refusé");
+    const { s, yao } = fresh(), img = "data:image/jpeg;base64,AAAA";
+    eq(yao.photo || null, null, "pas de photo par défaut (initiales)");
+    eq(L.setPhoto(yao, img, "ko", s.now).code, 422); eq(yao.photo || null, null, "photo infectée non enregistrée");
+    eq(L.setPhoto(yao, "javascript:alert(1)", "ok", s.now).code, 422, "seules des images sont acceptées");
+    ok(L.setPhoto(yao, img, "ok", s.now).ok && yao.photo.src === img);
+    eq(yao.statut, "actif", "ajouter une photo ne repasse pas le compte « À vérifier »");
+    ok(L.exportData(s, yao, s.now).photo, "la photo figure dans l'export");
+    L.removePhoto(yao); eq(yao.photo, null, "retrait possible"); eq(L.exportData(s, yao, s.now).photo, null);
+  });
+
+  /* ---------- Date et heure personnalisées (tiroir « Maquette ») ---------- */
+  test("temps.saut_date_bornes", () => {
+    const { s } = fresh();
+    ok(!L.planSaut(s.now, L.START - MIN).ok, "pas avant le début de la démo");
+    ok(L.planSaut(s.now, L.START + L.SAUT_MAX_JOURS * D).ok, "borne haute incluse");
+    ok(!L.planSaut(s.now, L.START + L.SAUT_MAX_JOURS * D + MIN).ok, "au-delà refusé");
+    ok(!L.planSaut(s.now, NaN).ok, "saisie invalide");
+  });
+  test("temps.saut_avant_fait_passer_le_temps", () => {
+    const { s } = fresh(), t = s.now + 3 * D + 17 * MIN;
+    const r = L.sauterA(s, t, L.seed);
+    eq(r.mode, "avance"); ok(r.state === s, "même jeu de données"); eq(s.now, t, "heure exacte, à la minute");
+  });
+  test("temps.saut_arriere_regenere_sans_incoherence", () => {
+    const { s } = fresh(), email = s.session && s.session.email;
+    L.setNow(s, s.now + 10 * D); const t = L.START + 2 * D + 30 * MIN;
+    const r = L.sauterA(s, t, L.seed);
+    eq(r.mode, "retour"); ok(r.state !== s, "données régénérées"); eq(r.state.now, t);
+    eq(r.state.session ? r.state.session.email : undefined, email || undefined, "même compte connecté");
+    const witness = L.seed(); L.setNow(witness, t);
+    eq(r.state.bookings.map((b) => b.status), witness.bookings.map((b) => b.status), "identique à une démo qui aurait avancé jusqu'à cette date");
+  });
+
+  /* ---------- Date d'obtention → années d'expérience calculées (12/12/2026) ---------- */
+  test("compte.experience_calculee_depuis_la_date_d_obtention", () => {
+    const now = at("2026-12-11T08:30:00");
+    eq(L.experience("2014-06-27", now), 12, "juin 2014 → 12 ans en déc. 2026");
+    eq(L.experience("2014-12-11", now), 12, "anniversaire le jour même : année comptée");
+    eq(L.experience("2014-12-12", now), 11, "anniversaire demain : pas encore");
+    eq(L.experience("2026-03-01", now), 0, "obtenu cette année : moins d'un an");
+    eq(L.xpLabel(0), "moins d'un an d'expérience"); eq(L.xpLabel(1), "1 an d'expérience"); eq(L.xpLabel(12), "12 ans d'expérience");
+    const { s, yao } = fresh();
+    eq(L.experience(yao.dateObtention, s.now), 12, "Dr Yao : 12 ans"); ok(yao.experience === undefined, "l'expérience n'est plus stockée (dérivée)");
+    L.setNow(s, at("2027-06-27T09:00:00")); eq(L.experience(yao.dateObtention, s.now), 13, "elle augmente toute seule avec le temps");
+  });
+  test("compte.date_d_obtention_validee", () => {
+    const { s, yao } = fresh(), base = { prenom: "A", nom: "B", email: "x@exemple.test", tel: "+2250700000998", specialite: "Psychothérapeute", licence: "CI-PSY-09998", pwd: "Demo2026!" };
+    ok(L.registerCheck(s, Object.assign({}, base, { dateObtention: "" })).dateObtention, "obligatoire");
+    ok(L.registerCheck(s, Object.assign({}, base, { dateObtention: "2026-12-12" })).dateObtention, "pas dans le futur");
+    ok(L.registerCheck(s, Object.assign({}, base, { dateObtention: "1950-01-01" })).dateObtention, "plus de 60 ans refusé");
+    ok(!L.registerCheck(s, Object.assign({}, base, { dateObtention: "2026-12-11" })).dateObtention, "aujourd'hui accepté");
+    eq(L.updateProfile(yao, { dateObtention: "2030-01-01" }, s.now).ok, false, "profil : date future refusée");
+    const r = L.updateProfile(yao, { dateObtention: "2010-01-15" }, s.now);
+    ok(r.ok && r.sensible && yao.statut === "a_verifier", "changer la date d'obtention repasse « À vérifier » (contrôle du diplôme)");
+    ok(L.exportData(s, yao, s.now).profil.dateObtention === "2010-01-15", "dans l'export");
   });
 
   /* ---------- Exécution ---------- */

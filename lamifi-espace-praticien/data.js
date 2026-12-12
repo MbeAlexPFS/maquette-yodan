@@ -20,7 +20,7 @@ window.LAMIFI = window.LAMIFI || {};
     rdvPayeConfirmeDoffice: false, // décision du 12/12/2026 : le praticien valide chaque demande, même payée en ligne (rien n'est imposé)
     rappelsH: [48, 24, 1],
     inactiviteMin: 15,
-    pieces: { cvMo: 10, docMo: 20, formatsCv: ["pdf", "doc", "docx"], formatsDoc: ["pdf", "png", "jpg", "jpeg"] },
+    pieces: { cvMo: 10, docMo: 20, formatsCv: ["pdf", "doc", "docx"], formatsDoc: ["pdf", "png", "jpg", "jpeg"], photoMo: 5, formatsPhoto: ["jpg", "jpeg", "png", "webp"], photoPx: 320 }, // photo : hypothèse 5 Mo
     specialitesOrdonnance: ["Psychiatre", "Médecin du travail", "Médecin généraliste"], // hypothèse : médecins uniquement (arbitrage DG Lot 0)
     seuilAvisMin: 1,
     cgu: { version: "CGU praticien v2.0 du 01/12/2026" },
@@ -46,11 +46,11 @@ window.LAMIFI = window.LAMIFI || {};
 
   /* ---------- Praticiens (mêmes personnes que dans la maquette patient) ---------- */
   L.PRATICIENS_REF = [
-    { id: "yao", civ: "Dr", prenom: "Marc", nom: "Yao", specialite: "Psychologue clinicien", langues: ["FR"], experience: 12, licence: "CI-PSY-04512", cabinet: "Cabinet Les Lauriers (fictif), Cocody — Abidjan", clinique: "",
+    { id: "yao", civ: "Dr", prenom: "Marc", nom: "Yao", specialite: "Psychologue clinicien", langues: ["FR"], dateObtention: "2014-06-27", licence: "CI-PSY-04512", cabinet: "Cabinet Les Lauriers (fictif), Cocody — Abidjan", clinique: "",
       bio: "Accompagne l'anxiété, le stress professionnel et les périodes de transition. Approche intégrative.", email: "marc.yao@exemple.test", tel: "+2250700000101" },
-    { id: "nguessan", civ: "Dr", prenom: "Jean-Luc", nom: "N'Guessan", specialite: "Psychiatre", langues: ["FR"], experience: 18, licence: "CI-MED-11873", cabinet: "Centre médical Horizon (fictif), Plateau — Abidjan", clinique: "Centre médical Horizon (fictif)",
+    { id: "nguessan", civ: "Dr", prenom: "Jean-Luc", nom: "N'Guessan", specialite: "Psychiatre", langues: ["FR"], dateObtention: "2008-07-10", licence: "CI-MED-11873", cabinet: "Centre médical Horizon (fictif), Plateau — Abidjan", clinique: "Centre médical Horizon (fictif)",
       bio: "Troubles de l'humeur, troubles anxieux sévères, suivi médicamenteux en lien avec le médecin traitant.", email: "jl.nguessan@exemple.test", tel: "+2250700000102" },
-    { id: "kouassi", civ: "Mme", prenom: "Inès", nom: "Kouassi", specialite: "Psychothérapeute", langues: ["FR", "EN"], experience: 5, licence: "CI-PSY-07730", cabinet: "Téléconsultation uniquement", clinique: "",
+    { id: "kouassi", civ: "Mme", prenom: "Inès", nom: "Kouassi", specialite: "Psychothérapeute", langues: ["FR", "EN"], dateObtention: "2021-09-15", licence: "CI-PSY-07730", cabinet: "Téléconsultation uniquement", clinique: "",
       bio: "Thérapies brèves, accompagnement des jeunes actifs, gestion du stress.", email: "ines.kouassi@exemple.test", tel: "+2250700000103" },
   ];
 
