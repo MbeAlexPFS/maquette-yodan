@@ -15,9 +15,20 @@ window.PROJETS = {
   "bspa-particuliers": { nom: "BSPA Particuliers", couleur: "#0b6e6e" },
   "lonaci": { nom: "Lonaci", couleur: "#3c210e" },
   "entreprise-mutuelle": { nom: "Entreprise & Mutuelle", couleur: "#296DA8" },
+  "lamifi": { nom: "LAMIFI V2", couleur: "#002C4C" },
 };
 
 window.MAQUETTES = [
+  {
+    dossier: "lamifi-espace-patient",
+    projet: "lamifi",
+    titre: "Espace patient LAMIFI V2 (v1.4)",
+    description: "Les 11 modules patient en style application mobile ; simulations dans un tiroir « Maquette ».",
+    tests: true,
+    ecrans: ["Connexion", "Inscription (4 étapes)", "Mot de passe oublié", "Accueil", "Praticiens", "Fiche praticien", "Réservation", "Mes rendez-vous", "Téléconsultation (pré-vérification, attente, appel)", "Tests (catalogue, passation, résultat, débriefing)", "Centre d'écoute", "Mon dossier (tuiles, journal en frise, partage par interrupteur)", "Offres & paiements (abonnements, pass, cadeaux)", "Support", "Notifications (groupées) et réglages", "Mon compte et menu Plus", "Urgences", "Tiroir Maquette (simulations, e-mails / SMS / push)"],
+    roles: ["Patient", "Visiteur"],
+    maj: "2026-12-12",
+  },
   {
     dossier: "entreprise-mutuelle-emails",
     projet: "entreprise-mutuelle",
@@ -88,8 +99,19 @@ window.MAQUETTES = [
     description: "Mise à jour de la v1 : accepter au téléphone = pris en charge ; la prise en charge commence par un entretien avec un psychologue, qui la confirme ou l'annule. Lonaci ne voit que des chiffres.",
     tests: true,
     ecrans: ["Formulaire", "Résultat", "Tableau de bord", "Entretiens", "Fiche d'entretien", "Historique et journaux internes", "Psychologues"],
+    remplacePar: "lonaci-parcours-jeu-responsable-v3",
     roles: ["Joueur", "Lonaci", "Admin YODAN", "Psychologue"],
     maj: "2026-12-10",
+  },
+  {
+    dossier: "lonaci-parcours-jeu-responsable-v3",
+    projet: "lonaci",
+    titre: "Parcours Jeu responsable (v3) : Test → Entretien → À prendre en charge",
+    description: "Demande de contact directement en entretien, fiche psychologue en fenêtre, rapport PDF, À prendre en charge, évaluations, export CSV par page.",
+    tests: true,
+    ecrans: ["Formulaire", "Résultat", "Tableau de bord", "Entretiens", "Fiche du dossier (fenêtre)", "À prendre en charge", "Évaluations", "Psychologues", "Historique et journaux internes"],
+    roles: ["Joueur", "Lonaci", "Admin YODAN", "Psychologue"],
+    maj: "2026-12-12",
   },
   {
     dossier: "yodan-atmp-cnps-graphes-admin-v2",
