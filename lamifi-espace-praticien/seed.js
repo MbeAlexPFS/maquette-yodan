@@ -27,7 +27,7 @@
     const yao = mk(R("yao"), "actif", "PRA-2026-00012", { cabinet: 20000, video: 18000 }, { jours: [1, 3, 5], debut: 9, fin: 17, pauseDebut: 12, pauseFin: 13, duree: 60, modalite: "les-deux" }, "2026-03-02T09:00:00");
     const ngu = mk(R("nguessan"), "actif", "PRA-2026-00007", { cabinet: 30000, video: 25000 }, { jours: [1, 4], debut: 14, fin: 18, pauseDebut: "", pauseFin: "", duree: 60, modalite: "les-deux" }, "2026-02-10T09:00:00");
     const kou = mk(R("kouassi"), "en_attente", null, { cabinet: 0, video: 15000 }, null, "2026-12-09T16:20:00");
-    yao.twoFA = true; ngu.devices.push({ id: "dev-m", nom: "Application mobile — iPhone", lastAt: T("2026-12-10T19:40:00"), current: false });
+    yao.twoFA = true; L.setBiometric(ngu, true, T("2026-12-10T19:40:00")); ngu.devices.push({ id: "dev-m", nom: "Application mobile — iPhone", lastAt: T("2026-12-10T19:40:00"), current: false });
     yao.devices.push({ id: "dev-m", nom: "Application mobile — Android", lastAt: T("2026-12-10T21:02:00"), current: false });
 
     // Créneaux : génération automatique depuis le 02/11 (historique + 4 semaines à venir), avec les mêmes règles que l'écran.

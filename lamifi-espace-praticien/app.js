@@ -6,7 +6,7 @@
  */
 (function (L) {
   "use strict";
-  const STORE = "lamifi-espace-praticien:v3";
+  const STORE = "lamifi-espace-praticien:v4";
   const ui = { route: "accueil", params: {}, device: "pc", simOpen: false, simTab: "sim", mailTab: "email", modal: null, toasts: [], pub: { route: "login" }, lastActivity: Date.now(), locked: false };
   let S = null;
   const A = (window.APP = { L, ui, act: {}, forms: {}, change: {}, pages: {}, titles: {} });
@@ -179,8 +179,10 @@
       <p>Pour protéger les dossiers de vos patients, la session a été verrouillée après ${L.CONFIG.inactiviteMin} minutes d'inactivité.</p>
       <form data-f="unlock" class="stack"><label class="field"><span>Mot de passe</span><input type="password" name="pwd" autocomplete="current-password" required autofocus></label>
       <button class="btn primary block">Déverrouiller</button></form>
+      ${A.mobile() && a.biometric ? `<button type="button" class="btn ghost block" data-a="bio-unlock">◉ Déverrouiller avec l'empreinte / le visage</button>` : ""}
       <button type="button" class="link" data-a="logout">Se déconnecter</button></div></div>`;
   }
+  A.act["bio-unlock"] = () => { ui.locked = false; ui.lastActivity = Date.now(); A.toast("Déverrouillé par biométrie (simulé)."); A.render(); };
   A.forms.unlock = (d) => { const a = A.acc(); if (a.pwd === L.pwdHash(d.pwd)) { ui.locked = false; ui.lastActivity = Date.now(); A.render(); } else A.toast("Mot de passe incorrect.", "err"); };
 
   /* ======================= Écrans publics : connexion, inscription ======================= */
@@ -190,7 +192,7 @@
   }
   A.act.pub = (d) => { ui.pub = { route: d.r, step: d.step ? Number(d.step) : 1, data: ui.pub.data || {}, pieces: ui.pub.pieces || {} }; ui.modal = null; A.render(); };
   function login() {
-    const p = ui.pub;
+    const p = ui.pub, bio = A.mobile() ? L.bioAccount(S) : null;
     A.sim("fill-demo", "Remplir : Dr Marc Yao (psychologue)", { who: "yao" }); A.sim("fill-demo", "Remplir : Dr N'Guessan (psychiatre)", { who: "nguessan" }); A.sim("fill-demo", "Remplir : Mme Kouassi (dossier en attente)", { who: "kouassi" });
     return `<div class="auth-card">
       <div class="auth-logo"><img class="brand-mark" src="logo-yodan-icone.png?v=1" alt=""><strong>LAMIFI</strong><span class="chip blue">Praticien</span></div>
@@ -201,6 +203,7 @@
         <label class="field"><span>Mot de passe</span><input type="password" id="login-pwd" name="pwd" autocomplete="current-password" required></label>
         <button class="btn primary block">Se connecter</button>
       </form>
+      ${bio ? `<button type="button" class="btn ghost block" data-a="bio-login">Se connecter avec l'empreinte / le visage</button><p class="center small muted">Activé pour ${esc(L.prName(bio))} sur ce téléphone.</p>` : ""}
       <p class="center small">Vous êtes psychologue, psychiatre ou thérapeute ? <button type="button" class="link" data-a="pub" data-r="signup" data-step="1">Rejoindre LAMIFI</button></p>
     </div>`;
   }
@@ -217,6 +220,8 @@
     <form data-f="twofa" class="stack"><label class="field"><span>Code à 6 chiffres</span><input name="code" class="otp" inputmode="numeric" maxlength="7" autocomplete="one-time-code" required autofocus></label><button class="btn primary block">Valider</button></form>${A.sim("fill-2fa", "Remplir le code (482 913)")}`;
   A.act["fill-2fa"] = () => { const f = document.querySelector('[name="code"]'); if (f) f.value = "482913"; };
   A.forms.twofa = (d) => { if ((d.code || "").replace(/\D/g, "") !== "482913") return A.toast("Code incorrect.", "err"); S.session = { email: ui.pub.twoFA, since: S.now }; ui.modal = null; loggedIn(); };
+  // Appareil enregistré + biométrie = deux facteurs : pas de code SMS, même pour un superviseur (à valider).
+  A.act["bio-login"] = () => { const r = L.loginBio(S, L.bioAccount(S)); if (!r.ok) { ui.pub.error = r.err; return A.render(); } A.toast("Connexion biométrique réussie (simulée)."); loggedIn(); };
   function loggedIn() { ui.pub = { route: "login" }; ui.locked = false; ui.lastActivity = Date.now(); ui.route = "accueil"; ui.params = {}; A.commit(); }
   A.act.logout = () => { S.session = null; ui.locked = false; ui.pub = { route: "login", info: "Vous êtes déconnecté(e)." }; A.commit(); };
   function deleted() { return `<div class="auth-card"><h2>Demande enregistrée</h2><div class="notice ok">Votre demande de suppression est transmise à YODAN. Vos données d'identité seront anonymisées ; les comptes rendus rédigés restent dans les dossiers des patients (obligation de conservation).</div><button class="btn primary block" data-a="pub" data-r="login">Retour</button></div>`; }
@@ -228,6 +233,8 @@
   const MAIL_TABS = [["email", "E-mails"], ["sms", "SMS"], ["whatsapp", "WhatsApp"], ["push", "Push"]];
   const nowLabel = () => L.fmtJour(S.now) + " · " + L.fmtT(S.now);
   const QUESTIONS = [
+    "Biométrie : la connexion par empreinte / visage (appareil enregistré + biométrie) dispense-t-elle du code SMS pour un superviseur ? Choix de la maquette : oui (deux facteurs).",
+    "Changement de mot de passe : les autres appareils sont déconnectés et la biométrie reste active sur cet appareil. À confirmer.",
     "Fournisseur SMS / WhatsApp local à retenir (contrat de sous-traitance, lieu d'hébergement des messages).",
   ];
   const DECISIONS = [

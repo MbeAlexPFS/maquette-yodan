@@ -774,7 +774,7 @@
   const COMPTE_PAGES = { profil: "Mon profil", sante: "Profil de santé", securite: "Sécurité", confidentialite: "Confidentialité" };
   // Ligne de réglage façon application : icône colorée, titre, sous-titre, chevron.
   A.setRow = (route, tab, ic, col, title, sub, extra, back) => `<a href="#" class="li-row set-row" data-a="go" data-r="${route}" ${tab ? `data-tab="${tab}"` : ""} data-back="${back || ui.route}"><span class="dot-ic ${col}">${A.svg(ic)}</span><span class="grow"><strong>${title}</strong>${sub ? `<small class="muted">${sub}</small>` : ""}</span>${extra || ""}<span class="chev">${A.svg("chevron")}</span></a>`;
-  A.profileCard = (a) => { const sub = L.subActive(a, now()); return `<section class="profile-card"><span class="pc-av">${esc(a.prenom[0] + a.nom[0])}</span><div class="grow"><strong>${esc(a.prenom)} ${esc(a.nom)}</strong><small>${esc(a.email)}</small>${sub ? `<span class="pc-chip">${A.svg("sparkle")} ${esc(L.formule(sub.formule).nom)}</span>` : `<span class="pc-chip off">Aucun abonnement</span>`}</div></section>`; };
+  A.profileCard = (a, action) => { const sub = L.subActive(a, now()); return `<section class="profile-card ${action ? "with-action" : ""}"><div class="pc-main"><span class="pc-av">${esc(a.prenom[0] + a.nom[0])}</span><div class="grow"><strong>${esc(a.prenom)} ${esc(a.nom)}</strong><small>${esc(a.email)}</small>${sub ? `<span class="pc-chip">${A.svg("sparkle")} ${esc(L.formule(sub.formule).nom)}</span>` : `<span class="pc-chip off">Aucun abonnement</span>`}</div></div>${action || ""}</section>`; };
   A.pages.compte = (a) => {
     const tab = ui.params.tab || "", n = now(), sante = a.consents.find((c) => c.type === "sante"), pr = a.profile;
     if (!tab) {
@@ -783,7 +783,7 @@
         <h4 class="sec-label">Compte</h4>
         <div class="list-card">${A.setRow("compte", "profil", "user", "blue", "Mon profil", "Nom, téléphone, langue")}
           ${A.setRow("compte", "sante", "heart", "violet", "Profil de santé", complet ? "Complet" : "Nécessaire pour les tests", complet ? "" : A.chip("orange", "À compléter"))}
-          ${A.setRow("compte", "securite", "shield", "teal", "Sécurité", `${a.devices.length} appareil(s) · biométrie`)}
+          ${A.setRow("compte", "securite", "shield", "teal", "Sécurité", `${a.devices.length} appareil(s) · mot de passe · biométrie`)}
           ${A.setRow("compte", "confidentialite", "folder", "indigo", "Confidentialité", "Consentements, suppression du compte")}</div>
         <h4 class="sec-label">Préférences</h4>
         <div class="list-card">${A.setRow("notifications", "prefs", "bell", "orange", "Notifications", "Canaux, heures de silence")}
@@ -813,7 +813,8 @@
         <label class="field"><span>Traitements en cours</span><input name="traitements" value="${esc(pr.traitements || "")}" placeholder="Aucun" required></label>
         <button class="btn primary">Enregistrer</button></form>`;
     if (tab === "securite") body = `<h4 class="sec-label">Appareils connectés</h4><div class="list-card">${a.devices.map((d) => `<div class="li-row"><span class="dot-ic blue">${A.svg(/mobile|android|iphone/i.test(d.nom) ? "phone" : "card")}</span><span class="grow"><strong>${esc(d.nom)}</strong><small class="muted">Actif le ${L.fmtDT(d.lastAt)}</small></span>${d.current ? A.chip("green", "Cet appareil") : `<button class="btn small ghost" data-a="dev-revoke" data-id="${d.id}">Déconnecter</button>`}</div>`).join("")}</div>
-      <h4 class="sec-label">Connexion</h4><div class="list-card"><label class="li-row switch"><span class="dot-ic teal">${A.svg("user")}</span><span class="grow"><strong>Empreinte / visage</strong><small class="muted">Reste sur votre téléphone</small></span><input type="checkbox" data-c="bio" ${a.biometric ? "checked" : ""}></label>
+      <h4 class="sec-label">Connexion</h4><div class="list-card"><button type="button" class="li-row set-row" data-a="pwd-change"><span class="dot-ic violet">${A.svg("lock")}</span><span class="grow"><strong>Mot de passe</strong><small class="muted">${a.pwdChangedAt ? "Modifié le " + L.fmtD(a.pwdChangedAt) : "Changer votre mot de passe"}</small></span><span class="chev">${A.svg("chevron")}</span></button>
+        <label class="li-row switch"><span class="dot-ic teal">${A.svg("user")}</span><span class="grow"><strong>Empreinte / visage</strong><small class="muted">Reste sur votre téléphone</small></span><input type="checkbox" data-c="bio" ${a.biometric ? "checked" : ""}></label>
         <div class="li-row"><span class="dot-ic indigo">${A.svg("clock")}</span><span class="grow"><strong>Verrouillage automatique</strong><small class="muted">Après ${C.inactiviteMin} min d'inactivité</small></span></div></div>
       <button class="btn danger block mt" data-a="logout">Se déconnecter</button>`;
     if (tab === "confidentialite") body = `<h4 class="sec-label">Mes consentements</h4><div class="list-card">${a.consents.map((c) => `<div class="li-row"><span class="dot-ic ${c.type === "sante" ? "violet" : "blue"}">${A.svg(c.type === "sante" ? "heart" : "check")}</span><span class="grow"><strong>${c.type === "cgu" ? "CGU et confidentialité" : "Données de santé"}</strong><small class="muted">${esc(c.version)} · ${L.fmtD(c.at)}</small></span>${c.type === "sante" ? `<button class="btn small ghost" data-a="sante-withdraw">Retirer</button>` : ""}</div>`).join("")}
@@ -828,6 +829,15 @@
   A.act["sante-withdraw-ok"] = () => { const a = A.acc(); a.consents = a.consents.filter((c) => c.type !== "sante"); ui.modal = null; A.toast("Accord retiré."); A.commit(); };
   A.act["dev-revoke"] = (d) => { const a = A.acc(); a.devices = a.devices.filter((x) => x.id !== d.id); A.toast("Appareil déconnecté : sa session est révoquée."); A.commit(); };
   A.change.bio = (el) => { A.acc().biometric = el.checked; A.commit(); };
+  A.act["pwd-change"] = () => A.modal(() => `<h2>Changer mon mot de passe</h2>
+    <form data-f="pwd-change" class="stack" novalidate>
+      <label class="field"><span>Mot de passe actuel</span><input type="password" name="cur" autocomplete="current-password" required autofocus></label>
+      <label class="field"><span>Nouveau mot de passe</span><input type="password" name="pwd" autocomplete="new-password" data-c="pwd-live" required></label>
+      <ul class="rules" id="pwd-rules">${A.pwdRulesHtml("")}</ul>
+      <label class="field"><span>Confirmer le nouveau mot de passe</span><input type="password" name="pwd2" autocomplete="new-password" required></label>
+      <p class="hint">Vous restez connecté(e) sur cet appareil ; vos autres appareils (web et mobile) seront déconnectés. Un e-mail de confirmation vous est envoyé.</p>
+      <div class="modal-actions"><button type="button" class="btn ghost" data-a="close">Annuler</button><button class="btn primary">Changer</button></div></form>`);
+  A.forms["pwd-change"] = (d) => { const r = L.changePassword(S(), A.acc(), d.cur, d.pwd, d.pwd2, now()); if (!r.ok) return A.toast(r.err, "err"); ui.modal = null; A.toast(r.revoked ? `Mot de passe modifié : ${r.revoked} autre(s) appareil(s) déconnecté(s).` : "Mot de passe modifié."); A.commit(); };
   A.act["del-account"] = () => A.modal(() => `<h2>Supprimer votre compte</h2>
     <div class="notice danger"><strong>Ce qui va se passer :</strong><ul><li>Votre compte est <strong>désactivé immédiatement</strong> ; vos rendez-vous à venir sont annulés.</li><li>Vos données (identité, dossier, résultats) sont <strong>anonymisées dès maintenant</strong> dans la plateforme.</li><li>Les copies de sauvegarde déjà réalisées sont conservées de façon sécurisée jusqu'à ${C.conservationAns} ans, puis détruites ; elles ne sont jamais réutilisées.</li><li>Vos crédits (abonnement, pass) non utilisés sont perdus.</li></ul></div>
     <form data-f="del-account" class="stack"><label class="field"><span>Confirmez avec votre mot de passe</span><input type="password" name="pwd" autocomplete="current-password" required></label>

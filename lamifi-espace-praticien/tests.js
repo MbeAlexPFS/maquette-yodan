@@ -15,6 +15,38 @@
   const freeSlot = (s, prId, minH) => s.slots.filter((x) => x.prId === prId && x.start > s.now + (minH || 0) * H && L.slotState(s, x) === "libre").sort((a, b) => a.start - b.start)[0];
   const at = (iso) => Date.parse(iso + "Z");
 
+  test("compte.changement_mot_de_passe", () => {
+    const { s, ngu: a } = fresh(), nb = a.devices.length, out = s.outbox.length;
+    ok(nb > 1, "jeu de démo : plusieurs appareils connectés");
+    ok(!L.changePassword(s, a, "faux", "Nouveau2027", "Nouveau2027", s.now).ok, "mot de passe actuel exigé");
+    ok(!L.changePassword(s, a, L.DEMO.pwd, "court1", "court1", s.now).ok, "règles appliquées (8 caractères)");
+    ok(!L.changePassword(s, a, L.DEMO.pwd, "sanschiffre", "sanschiffre", s.now).ok, "règles appliquées (chiffre)");
+    ok(!L.changePassword(s, a, L.DEMO.pwd, "Nouveau2027", "Nouveau2028", s.now).ok, "confirmation identique exigée");
+    ok(!L.changePassword(s, a, L.DEMO.pwd, L.DEMO.pwd, L.DEMO.pwd, s.now).ok, "nouveau ≠ actuel");
+    eq(a.devices.length, nb, "un échec ne révoque rien");
+    const bio = a.biometric, r = L.changePassword(s, a, L.DEMO.pwd, "Nouveau2027", "Nouveau2027", s.now);
+    ok(r.ok, "changement accepté"); eq(r.revoked, nb - 1, "nombre d'appareils révoqués");
+    ok(a.devices.length === 1 && a.devices[0].current, "seul cet appareil reste connecté");
+    ok(a.pwd !== "Nouveau2027" && !JSON.stringify(s).includes("Nouveau2027"), "jamais stocké en clair");
+    eq(a.biometric, bio, "biométrie de cet appareil conservée");
+    ok(a.pwdChangedAt === s.now, "date de changement enregistrée");
+    const msgs = s.outbox.slice(0, s.outbox.length - out);
+    ok(msgs.some((m) => m.channel === "email" && /mot de passe a été modifié/.test(m.subject)), "e-mail de confirmation envoyé");
+    ok(!msgs.some((m) => /Nouveau2027|Demo2026/.test(m.subject + m.body)), "aucun mot de passe dans les messages");
+    ok(!L.login(s, a.email, L.DEMO.pwd).ok && L.login(s, a.email, "Nouveau2027").ok, "ancien refusé, nouveau accepté");
+  });
+  test("compte.biometrie_praticien", () => {
+    const { s, yao, ngu } = fresh();
+    eq(L.bioAccount(s), ngu, "jeu de démo : biométrie activée pour Dr N'Guessan (iPhone)");
+    ok(!yao.biometric && !L.loginBio(s, yao).ok, "non activée ⇒ connexion biométrique refusée");
+    L.setBiometric(yao, true, s.now + 1); eq(L.bioAccount(s), yao, "dernier compte activé sur l'appareil");
+    s.session = null; ok(L.loginBio(s, yao).ok && s.session.email === yao.email, "connexion biométrique ouvre la session");
+    L.setBiometric(yao, false, s.now); ok(!yao.biometric && yao.bioAt === null && !L.loginBio(s, yao).ok, "désactivation immédiate");
+    ngu.deleted = true; eq(L.bioAccount(s), null, "compte supprimé ⇒ plus de biométrie");
+    const n = L.newPraticien({ prenom: "A", nom: "B", email: "bio@exemple.test", tel: "+2250700000997", specialite: "Psychothérapeute", licence: "CI-PSY-09997", pwd: "Demo2026!" }, s.now);
+    ok(n.biometric === false, "désactivée par défaut à l'inscription");
+  });
+
   /* ---------- Invariants des données de démonstration ---------- */
   test("donnees.statuts_atteints_par_la_machine_a_etats", () => {
     const { s } = fresh();

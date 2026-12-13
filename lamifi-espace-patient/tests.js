@@ -260,6 +260,26 @@
     ok(L.login(s, a.email, L.DEMO.pwd, t0 + 16 * 60e3).ok, "débloqué après 15 min");
     L.resetPassword(s, a, "Nouveau2027", s.now); eq(a.devices.length, 1, "autres sessions révoquées"); ok(a.pwd !== "Nouveau2027", "jamais en clair");
   });
+  test("compte.changement_mot_de_passe", () => {
+    const { s, a: a } = fresh(), nb = a.devices.length, out = s.outbox.length;
+    ok(nb > 1, "jeu de démo : plusieurs appareils connectés");
+    ok(!L.changePassword(s, a, "faux", "Nouveau2027", "Nouveau2027", s.now).ok, "mot de passe actuel exigé");
+    ok(!L.changePassword(s, a, L.DEMO.pwd, "court1", "court1", s.now).ok, "règles appliquées (8 caractères)");
+    ok(!L.changePassword(s, a, L.DEMO.pwd, "sanschiffre", "sanschiffre", s.now).ok, "règles appliquées (chiffre)");
+    ok(!L.changePassword(s, a, L.DEMO.pwd, "Nouveau2027", "Nouveau2028", s.now).ok, "confirmation identique exigée");
+    ok(!L.changePassword(s, a, L.DEMO.pwd, L.DEMO.pwd, L.DEMO.pwd, s.now).ok, "nouveau ≠ actuel");
+    eq(a.devices.length, nb, "un échec ne révoque rien");
+    const bio = a.biometric, r = L.changePassword(s, a, L.DEMO.pwd, "Nouveau2027", "Nouveau2027", s.now);
+    ok(r.ok, "changement accepté"); eq(r.revoked, nb - 1, "nombre d'appareils révoqués");
+    ok(a.devices.length === 1 && a.devices[0].current, "seul cet appareil reste connecté");
+    ok(a.pwd !== "Nouveau2027" && !JSON.stringify(s).includes("Nouveau2027"), "jamais stocké en clair");
+    eq(a.biometric, bio, "biométrie de cet appareil conservée");
+    ok(a.pwdChangedAt === s.now, "date de changement enregistrée");
+    const msgs = s.outbox.slice(0, s.outbox.length - out);
+    ok(msgs.some((m) => m.channel === "email" && /mot de passe a été modifié/.test(m.subject)), "e-mail de confirmation envoyé");
+    ok(!msgs.some((m) => /Nouveau2027|Demo2026/.test(m.subject + m.body)), "aucun mot de passe dans les messages");
+    ok(!L.login(s, a.email, L.DEMO.pwd, Date.now()).ok && L.login(s, a.email, "Nouveau2027", Date.now()).ok, "ancien refusé, nouveau accepté");
+  });
   test("compte.suppression_anonymise", () => {
     const { s, a } = fresh();
     ok(!L.deleteAccount(s, a, "faux", s.now).ok, "mot de passe exigé");

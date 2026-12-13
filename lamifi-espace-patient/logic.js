@@ -141,6 +141,19 @@
     acc.biometric = false;
     L.notify(state, acc, { type: "support", title: "Mot de passe modifié", body: "Votre mot de passe a été modifié et toutes vos sessions ont été déconnectées.", lock: "LAMIFI : votre mot de passe a été modifié. Si ce n'est pas vous, contactez le support.", transactional: true, channels: ["email"] }, now);
   };
+  // Changement depuis « Mon compte › Sécurité » (utilisateur connecté) : le mot de passe actuel est exigé.
+  // Cet appareil reste connecté ; les autres sessions (web et mobile) sont révoquées. Le mot de passe n'est jamais stocké en clair.
+  L.changePassword = (state, acc, cur, pwd, pwd2, now) => {
+    if (acc.pwd !== L.pwdHash(cur || "")) return err("Mot de passe actuel incorrect.");
+    if (!L.pwdOk(pwd)) return err("Le nouveau mot de passe ne respecte pas les règles.");
+    if (pwd !== pwd2) return err("La confirmation ne correspond pas au nouveau mot de passe.");
+    if (L.pwdHash(pwd) === acc.pwd) return err("Choisissez un mot de passe différent de l'actuel.");
+    const avant = acc.devices.length;
+    acc.pwd = L.pwdHash(pwd); acc.pwdChangedAt = now;
+    acc.devices = acc.devices.filter((d) => d.current);
+    L.notify(state, acc, { type: "support", title: "Mot de passe modifié", body: "Votre mot de passe a été modifié. Vos autres appareils ont été déconnectés.", lock: "LAMIFI : votre mot de passe a été modifié. Si ce n'est pas vous, contactez le support.", transactional: true, channels: ["email"] }, now);
+    return { ok: true, revoked: avant - acc.devices.length };
+  };
   L.deleteAccount = (state, acc, pwd, now) => {
     if (acc.pwd !== L.pwdHash(pwd)) return err("Mot de passe incorrect : suppression annulée.");
     // Anonymisation immédiate dans la plateforme ; les sauvegardes existantes suivent leur cycle de conservation (5 ans) — service central.

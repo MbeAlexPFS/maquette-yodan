@@ -70,14 +70,15 @@
     pieces: { cv: null, diplome: null }, honoraires: { cabinet: 0, video: 0 }, semaine: JSON.parse(JSON.stringify(C.semaineDefaut)),
     notifs: [], tickets: [], sentKeys: {}, consents: [{ type: "cgu", version: C.cgu.version, at: now }],
     prefs: { types: { demandes: true, rappels: true, avis: true, compte: true, support: true }, canaux: { push: true, email: true, whatsapp: false, sms: true }, silence: { on: true, debut: 22, fin: 7 }, langue: "fr" },
-    devices: [{ id: L.uid("dev"), nom: "Navigateur web — PC (cet appareil)", lastAt: now, current: true }], twoFA: false,
+    devices: [{ id: L.uid("dev"), nom: "Navigateur web — PC (cet appareil)", lastAt: now, current: true }], twoFA: false, biometric: false, bioAt: null, pwdChangedAt: null,
   });
   L.acc = (state) => (state.session ? state.accounts[state.session.email] : null);
   L.byPrId = (state, prId) => Object.values(state.accounts).find((a) => a.prId === prId);
   L.validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e || "");
   L.validE164 = (n) => /^\+[1-9]\d{7,14}$/.test((n || "").replace(/[\s.\-()]/g, ""));
   L.validLicence = (l) => /^[A-Z]{2}-[A-Z]{3}-\d{5}$/.test((l || "").toUpperCase().trim());
-  L.pwdOk = (p) => (p || "").length >= 8 && /\d/.test(p) && /[A-Za-zÀ-ÿ]/.test(p);
+  L.pwdRules = (p) => ({ longueur: (p || "").length >= 8, chiffre: /\d/.test(p || ""), lettre: /[A-Za-zÀ-ÿ]/.test(p || "") });
+  L.pwdOk = (p) => { const r = L.pwdRules(p); return r.longueur && r.chiffre && r.lettre; };
   // Années d'expérience : jamais saisies ni stockées, toujours calculées depuis la date d'obtention du diplôme
   // (années révolues à la date du jour : on gagne une année à chaque anniversaire de l'obtention).
   L.experience = (iso, now) => {
@@ -148,6 +149,28 @@
   L.login = (state, email, pwd) => {
     const acc = state.accounts[(email || "").toLowerCase().trim()];
     if (!acc || acc.deleted || acc.pwd !== L.pwdHash(pwd || "")) return err("E-mail ou mot de passe incorrect.", 401);
+    state.session = { email: acc.email, since: state.now };
+    return { ok: true, acc };
+  };
+  // Changement depuis « Mon compte › Sécurité » (utilisateur connecté) : le mot de passe actuel est exigé.
+  // Cet appareil reste connecté ; les autres sessions (web et mobile) sont révoquées. Le mot de passe n'est jamais stocké en clair.
+  L.changePassword = (state, acc, cur, pwd, pwd2, now) => {
+    if (acc.pwd !== L.pwdHash(cur || "")) return err("Mot de passe actuel incorrect.");
+    if (!L.pwdOk(pwd)) return err("Le nouveau mot de passe ne respecte pas les règles.");
+    if (pwd !== pwd2) return err("La confirmation ne correspond pas au nouveau mot de passe.");
+    if (L.pwdHash(pwd) === acc.pwd) return err("Choisissez un mot de passe différent de l'actuel.");
+    const avant = acc.devices.length;
+    acc.pwd = L.pwdHash(pwd); acc.pwdChangedAt = now;
+    acc.devices = acc.devices.filter((d) => d.current);
+    L.notify(state, acc, { type: "compte", title: "Mot de passe modifié", body: "Votre mot de passe a été modifié. Vos autres appareils ont été déconnectés.", lock: "LAMIFI : votre mot de passe a été modifié. Si ce n'est pas vous, contactez le support.", transactional: true, channels: ["email"] }, now);
+    return { ok: true, revoked: avant - acc.devices.length };
+  };
+  // Biométrie (application mobile) : l'empreinte / le visage ne quitte jamais le téléphone ; le serveur ne reçoit qu'une preuve signée par l'appareil.
+  // Appareil enregistré + biométrie = deux facteurs : la vérification en deux étapes (superviseur) est donc satisfaite sans code SMS.
+  L.setBiometric = (acc, on, now) => { acc.biometric = !!on; acc.bioAt = on ? now : null; };
+  L.bioAccount = (state) => Object.values(state.accounts).filter((a) => a.biometric && !a.deleted).sort((a, b) => b.bioAt - a.bioAt)[0] || null;
+  L.loginBio = (state, acc) => {
+    if (!acc || acc.deleted || !acc.biometric) return err("Connexion biométrique non activée sur cet appareil : utilisez votre mot de passe.", 401);
     state.session = { email: acc.email, since: state.now };
     return { ok: true, acc };
   };

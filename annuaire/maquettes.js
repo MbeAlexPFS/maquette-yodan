@@ -25,9 +25,9 @@ window.MAQUETTES = [
     titre: "Espace praticien LAMIFI V2 (v1.5)",
     description: "Les 8 modules praticien : agenda, rendez-vous, téléconsultation web, dossiers et comptes rendus.",
     tests: true,
-    ecrans: ["Connexion (+ 2FA)", "Inscription (profil, pièces, honoraires)", "Suivi d'agrément", "Tableau de bord", "Agenda (jour, semaine, mois)", "Semaine type et génération", "Congés", "Demandes", "Rendez-vous et détail", "Téléconsultation (pré-vérification, attente, salle, fin)", "Mes patients", "Dossier patient (clinique, comptes rendus, documents, ordonnances)", "Éditeur de compte rendu", "Signature DocuSign (simulée)", "Mes avis", "Support", "Notifications et préférences", "Mon compte (profil public avec photo, honoraires, pièces, sécurité, confidentialité)", "Mobile réduit (agenda, demandes)", "Tiroir Maquette"],
+    ecrans: ["Connexion (+ 2FA, biométrie mobile)", "Inscription (profil, pièces, honoraires)", "Suivi d'agrément", "Tableau de bord", "Agenda (jour, semaine, mois)", "Semaine type et génération", "Congés", "Demandes", "Rendez-vous et détail", "Téléconsultation (pré-vérification, attente, salle, fin)", "Mes patients", "Dossier patient (clinique, comptes rendus, documents, ordonnances)", "Éditeur de compte rendu", "Signature DocuSign (simulée)", "Mes avis", "Support", "Notifications et préférences", "Mon compte (profil public avec photo, honoraires, pièces, sécurité, confidentialité)", "Mobile réduit (agenda, demandes)", "Tiroir Maquette"],
     roles: ["Praticien", "Visiteur"],
-    maj: "2026-12-12",
+    maj: "2026-12-13",
   },
   {
     dossier: "lamifi-espace-patient",
@@ -37,7 +37,7 @@ window.MAQUETTES = [
     tests: true,
     ecrans: ["Connexion", "Inscription (4 étapes)", "Mot de passe oublié", "Accueil", "Praticiens", "Fiche praticien", "Réservation", "Mes rendez-vous", "Téléconsultation (pré-vérification, attente, appel)", "Tests (catalogue, passation, résultat, débriefing)", "Centre d'écoute", "Mon dossier (tuiles, journal en frise, partage par interrupteur)", "Offres & paiements (abonnements, pass, cadeaux)", "Support", "Notifications (groupées) et réglages", "Mon compte et menu Plus", "Urgences", "Tiroir Maquette (simulations, e-mails / SMS / push)"],
     roles: ["Patient", "Visiteur"],
-    maj: "2026-12-12",
+    maj: "2026-12-13",
   },
   {
     dossier: "entreprise-mutuelle-emails",

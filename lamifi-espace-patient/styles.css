@@ -668,6 +668,10 @@ img.brand-mark { background: #fff; object-fit: contain; padding: 2px; box-shadow
 .icon-btn.sm { width: 30px; height: 30px; } .icon-btn.sm .ic { width: 16px; height: 16px; }
 /* Carte profil + lignes de réglages */
 .pc-link { display: block; text-decoration: none; color: inherit; }
+.profile-card.with-action { flex-direction: column; align-items: stretch; }
+.pc-main { display: flex; align-items: center; gap: .9rem; min-width: 0; } .pc-main .grow { min-width: 0; }
+.pc-btn { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; background: #fff; color: var(--primary); border: 0; font-weight: 700; }
+.pc-btn:hover, .pc-btn:focus-visible { background: #EAF2FA; color: var(--primary); } .pc-btn .ic { width: 16px; height: 16px; }
 .profile-card { display: flex; align-items: center; gap: .9rem; padding: 1rem; border-radius: 22px; color: #fff; background: linear-gradient(135deg, var(--primary), #3C8FCB); box-shadow: var(--shadow); }
 .profile-card strong { display: block; font-size: 1.05rem; } .profile-card small { display: block; opacity: .85; font-size: .8rem; overflow: hidden; text-overflow: ellipsis; }
 .pc-av { width: 56px; height: 56px; border-radius: 50%; background: rgba(255,255,255,.22); display: grid; place-items: center; font-weight: 700; font-size: 1.2rem; flex: none; border: 2px solid rgba(255,255,255,.5); }

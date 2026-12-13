@@ -55,6 +55,7 @@
     chat: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5H9l-5 4z"/>',
     grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
     sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
     shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
     gift: '<rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8c-1.5-3-5-3.5-5-1.5S10 8 12 8zm0 0c1.5-3 5-3.5 5-1.5S14 8 12 8z"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
@@ -147,7 +148,7 @@
   }
   A.pages.plus = (a) => { const u = A.unreadNotifs(); return `
     <div class="page-head"><h1>Plus</h1></div>
-    <a href="#" class="pc-link" data-a="go" data-r="compte" data-back="plus">${A.profileCard(a)}</a>
+    ${A.profileCard(a, `<button type="button" class="btn pc-btn block" data-a="go" data-r="compte" data-back="plus">Accéder à mon compte ${A.svg("chevron")}</button>`)}
     <h4 class="sec-label">Mon espace</h4>
     <div class="list-card">${A.setRow("ecoute", "", "phone", "teal", "Centre d'écoute", "Parler à quelqu'un, même hors ligne")}
       ${A.setRow("dossier", "", "folder", "violet", "Mon dossier", "Comptes rendus, documents, partage")}
@@ -261,6 +262,7 @@
     return `<div class="auth-card"><div class="auth-logo"><img class="brand-mark" src="logo-yodan-icone.png?v=1" alt=""><strong>LAMIFI</strong></div><h1>Créer un compte</h1>${head}${body}<p class="center"><button type="button" class="link" data-a="pub" data-r="login">J'ai déjà un compte</button></p></div>`;
   }
   const pwdRulesHtml = (v) => { const r = L.pwdRules(v); return [["longueur", "8 caractères minimum"], ["lettre", "au moins une lettre"], ["chiffre", "au moins un chiffre"]].map(([k, l]) => `<li class="${r[k] ? "ok" : ""}">${r[k] ? "✓" : "○"} ${l}</li>`).join(""); };
+  A.pwdRulesHtml = pwdRulesHtml;
   A.change["pwd-live"] = (el) => { document.getElementById("pwd-rules").innerHTML = pwdRulesHtml(el.value); };
   A.act["su-fill"] = (d) => { ui.pub.data = Object.assign(ui.pub.data || {}, d.dup ? { prenom: "Test", nom: "Doublon", email: L.DEMO.email, tel: "+225 07 00 00 00 09" } : { prenom: "Koffi", nom: "Démo", email: "koffi.demo" + (Object.keys(S.accounts).length + 1) + "@exemple.test", tel: "+225 07 00 00 00 03" }); A.render(); };
   A.forms.su1 = (d) => { const e = L.registerStart(S, d, S.now); ui.pub.data = Object.assign(ui.pub.data || {}, d); ui.pub.errors = e; if (!Object.keys(e).length) ui.pub.step = 2; A.render(); };
