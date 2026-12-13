@@ -1,0 +1,436 @@
+:root {
+  color-scheme: light;
+  --couleur-texte: #1a1a1a;
+  --couleur-fond: #ffffff;
+  --couleur-primaire: #2b5797;
+  --couleur-bordure: #d9d9d9;
+  --couleur-muted: #5a5a5a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--couleur-texte);
+  background: var(--couleur-fond);
+  line-height: 1.4;
+}
+
+.app-header {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 0;
+  display: flex;
+  justify-content: center;
+}
+
+.app-header__logo {
+  height: 40px;
+  width: auto;
+}
+
+.view-tabs {
+  max-width: 480px;
+  margin: 1rem auto 0;
+  padding: 0 1rem;
+  display: flex;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--couleur-bordure);
+}
+
+.view-tabs__tab {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.7rem 0.5rem;
+  color: var(--couleur-muted);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+}
+
+.view-tabs__tab.is-active {
+  color: var(--couleur-primaire);
+  border-bottom-color: var(--couleur-primaire);
+}
+
+/* MAJ 13/12/2026 : la pastille affiche le nombre de questions sans reponse. */
+.view-tabs__dot {
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: #d93025;
+  color: #fff;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.view-tabs__dot[hidden],
+.poll-view[hidden],
+#app[hidden] {
+  display: none;
+}
+
+.poll-view {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+.poll-empty {
+  text-align: center;
+  color: var(--couleur-muted);
+  padding: 2rem 0;
+}
+
+.poll-panel {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--couleur-bordure);
+  border-top: 4px solid var(--couleur-primaire);
+  border-radius: 12px;
+}
+
+.poll-panel[hidden] {
+  display: none;
+}
+
+.poll-panel__badge {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--couleur-primaire);
+}
+
+.poll-panel__question {
+  font-size: 1.05rem;
+  margin: 0 0 0.85rem;
+}
+
+.poll-panel .options label {
+  cursor: pointer;
+  position: relative;
+}
+
+.poll-panel .options label.is-selected {
+  border-color: var(--couleur-primaire);
+}
+
+.poll-panel .options label.is-locked {
+  cursor: default;
+}
+
+.poll-panel__option-result {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1;
+}
+
+.poll-panel__progress-bar {
+  flex: 1;
+  height: 6px;
+  background: var(--couleur-bordure);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.poll-panel__progress-fill {
+  height: 100%;
+  background: var(--couleur-primaire);
+  border-radius: 3px;
+}
+
+.poll-panel__option-pct {
+  flex: 0 0 auto;
+  font-size: 0.85rem;
+  color: var(--couleur-muted);
+  min-width: 2.5rem;
+  text-align: right;
+}
+
+.poll-panel__locked {
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+  color: var(--couleur-muted);
+}
+
+.poll-panel__submit {
+  display: block;
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+#app {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+  min-height: 100vh;
+}
+
+.progress {
+  height: 6px;
+  background: var(--couleur-bordure);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 1.5rem;
+}
+
+.progress__bar {
+  height: 100%;
+  background: var(--couleur-primaire);
+  transition: width 0.2s ease;
+}
+
+h1 {
+  font-size: 1.25rem;
+  margin: 0 0 0.75rem;
+}
+
+p {
+  color: var(--couleur-muted);
+}
+
+.question h2 {
+  font-size: 1.1rem;
+  margin: 0 0 1rem;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.options label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--couleur-bordure);
+  border-radius: 10px;
+  font-size: 1rem;
+}
+
+.options input[type="radio"],
+.options input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+/* Le libelle reste a droite du bouton et passe a la ligne sur lui-meme. */
+.options .option-text {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+input[type="number"],
+input[type="email"] {
+  width: 100%;
+  padding: 0.85rem 1rem;
+  font-size: 1.1rem;
+  border: 1px solid var(--couleur-bordure);
+  border-radius: 10px;
+}
+
+input[type="range"] {
+  width: 100%;
+}
+
+.slider-value {
+  text-align: center;
+  font-size: 1.3rem;
+  font-weight: 600;
+  margin: 0.5rem 0;
+}
+
+.honeypot {
+  position: absolute;
+  left: -9999px;
+  top: -9999px;
+}
+
+.actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+button {
+  font-size: 1rem;
+  padding: 0.85rem 1.25rem;
+  border-radius: 10px;
+  border: 1px solid var(--couleur-primaire);
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--couleur-primaire);
+  color: white;
+  flex: 1;
+}
+
+button.secondary {
+  background: transparent;
+  color: var(--couleur-primaire);
+}
+
+button.secondary svg {
+  vertical-align: middle;
+  margin-right: 0.3rem;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.summary {
+  border: 1px solid var(--couleur-bordure);
+  border-radius: 10px;
+  padding: 1rem;
+  margin: 1rem 0;
+}
+
+.summary dt {
+  font-weight: 600;
+}
+
+.summary dd {
+  margin: 0 0 0.75rem;
+}
+
+.disclaimer {
+  font-size: 0.85rem;
+  color: var(--couleur-muted);
+  margin-top: 2rem;
+}
+
+.error-banner {
+  background: #fde7e7;
+  border: 1px solid #c0392b;
+  color: #7a1f17;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  margin-bottom: 1rem;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+img {
+  max-width: 100%;
+}
+
+.options label span {
+  overflow-wrap: anywhere;
+}
+
+.closed-message {
+  text-align: center;
+  margin-top: 2rem;
+}
+
+.closed-message h1 {
+  margin-bottom: 0.5rem;
+}
+
+/* Petit telephone : le panneau de sondage ne colle plus aux bords. */
+@media (max-width: 520px) {
+  .view-tabs {
+    padding: 0 0.75rem;
+  }
+
+  .poll-view {
+    padding: 1rem 0.75rem 2.5rem;
+  }
+
+  #app {
+    padding: 1rem 0.75rem 2.5rem;
+  }
+
+  .options label {
+    padding: 0.75rem 0.85rem;
+    flex-wrap: wrap;
+  }
+
+  .poll-panel__option-result {
+    flex: 1 1 100%;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+
+  button {
+    padding: 0.8rem 1rem;
+  }
+}
+
+/* Tablette et ordinateur : colonne un peu plus large et plus aeree. */
+@media (min-width: 768px) {
+  .app-header,
+  .view-tabs,
+  .poll-view,
+  #app {
+    max-width: 600px;
+  }
+
+  #app {
+    padding-top: 2rem;
+  }
+
+  h1 {
+    font-size: 1.5rem;
+  }
+
+  .question h2 {
+    font-size: 1.25rem;
+  }
+}
+
+/* ---- MAJ 13/12/2026 ---- */
+
+/* Plusieurs sondages ouverts : cartes empilees. */
+.poll-stack[hidden] {
+  display: none;
+}
+
+.poll-stack .poll-panel + .poll-panel {
+  margin-top: 1rem;
+}
+
+.poll-panel--done {
+  border-top-color: var(--couleur-bordure);
+  background: #fafafa;
+}
+
+/* Contraintes de saisie du questionnaire. */
+.field-hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.85rem;
+  color: var(--couleur-muted);
+}
+
+.field-error {
+  margin: 0.4rem 0 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #b3261e;
+}
+
+input[aria-invalid="true"] {
+  border-color: #b3261e;
+}

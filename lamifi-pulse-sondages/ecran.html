@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conference QVT - demo - Ecran salle</title>
+  <!-- Copie de resources/views/screen.blade.php (aucun changement de structure ; MAJ dans screen.js / screen.css). -->
+  <link rel="stylesheet" href="static/css/screen.css?v=2.0.1">
+  <link rel="stylesheet" href="maquette/mock-shell.css?v=1.0.0">
+</head>
+<body data-mock-view="screen">
+  <div id="app" data-session-code="DEMO42" data-session-name="Conference QVT - demo" data-mask-threshold="0">
+    <header class="screen-header">
+      <div class="screen-header__brand">
+        <img class="screen-header__logo" src="static/images/logo-yodan.png" alt="Yodan">
+        <h1>Conference QVT - demo</h1>
+      </div>
+      <div class="screen-header__meta">
+        <span id="counter" class="counter-chip">0 reponse(s)</span>
+        <button type="button" class="qr-chip" id="qr-chip" aria-label="Agrandir le QR code">
+          <img id="qr" alt="QR code de la session" src="static/images/qr-fictif.svg">
+          <span>Scannez pour participer</span>
+        </button>
+      </div>
+    </header>
+
+    <p id="waiting" class="waiting">En attente de repondants...</p>
+
+    <div id="poll-stack" class="poll-stack"></div>
+
+    <main id="columns" class="columns" hidden>
+      <section class="column column--ee">
+        <button class="column__expand" type="button" aria-label="Agrandir cette carte">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+        <div class="ee-layout">
+          <div class="ee-layout__text">
+            <h2>Epuisement emotionnel</h2>
+            <div class="big-number" id="ee-mean">-</div>
+            <p class="unit">sur 30</p>
+            <span class="level-pill" id="ee-level-pill">-</span>
+          </div>
+          <div class="ee-layout__chart">
+            <div class="chart-box"><canvas id="ee-chart"></canvas></div>
+          </div>
+          <div class="ee-layout__legend">
+            <p class="ee-layout__legend-title">Niveaux d'epuisement</p>
+            <div class="chart-legend">
+              <span class="chart-legend__chip level-faible">Faible</span>
+              <span class="chart-legend__chip level-modere">Modere</span>
+              <span class="chart-legend__chip level-eleve">Eleve</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="column column--stress">
+        <button class="column__expand" type="button" aria-label="Agrandir cette carte">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+        <h2>Stress institutionnel</h2>
+        <div class="big-number" id="stress-mean">-</div>
+        <p class="unit">sur 100</p>
+        <span class="level-pill" id="stress-level-pill">-</span>
+        <p class="interpretation" id="stress-interpretation"></p>
+        <ul class="sub-indices">
+          <li>
+            <div class="sub-indices__label">Charge et rythme</div>
+            <div class="sub-indices__row">
+              <canvas class="sparkline" id="spark-charge" width="110" height="28"></canvas>
+              <div class="progress-bar"><div class="progress-bar__fill" id="bar-charge"></div></div>
+              <span class="sub-indices__value" id="sub-charge">-</span>
+            </div>
+          </li>
+          <li>
+            <div class="sub-indices__label">Soutien et reconnaissance</div>
+            <div class="sub-indices__row">
+              <canvas class="sparkline" id="spark-support" width="110" height="28"></canvas>
+              <div class="progress-bar"><div class="progress-bar__fill" id="bar-support"></div></div>
+              <span class="sub-indices__value" id="sub-support">-</span>
+            </div>
+          </li>
+          <li>
+            <div class="sub-indices__label">Collaboration entre collegues</div>
+            <div class="sub-indices__row">
+              <canvas class="sparkline" id="spark-collab" width="110" height="28"></canvas>
+              <div class="progress-bar"><div class="progress-bar__fill" id="bar-collab"></div></div>
+              <span class="sub-indices__value" id="sub-collab">-</span>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="column column--impact">
+        <button class="column__expand" type="button" aria-label="Agrandir cette carte">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+        <h2>Impact</h2>
+        <p class="column-subtitle">Perte annuelle en masse salariale</p>
+        <div class="impact-loss-box">
+          <div class="big-number big-number--loss" id="loss-annual">-</div>
+          <p class="unit">FCFA par an, estimation illustrative issue de declarations</p>
+        </div>
+        <div class="impact-basis-box">
+          <h3 class="impact-basis-box__title">Parametres de calcul</h3>
+          <ul class="impact-basis-box__list">
+            <li>Salaire mensuel moyen : <strong id="impact-salary">-</strong></li>
+            <li>Base de calcul : pour <strong id="impact-headcount">-</strong> personnes</li>
+          </ul>
+        </div>
+        <div class="impact-tiles">
+          <div class="impact-tile">
+            <span class="impact-tile__icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </span>
+            <span class="impact-tile__label">Taux d'absenteisme</span>
+            <span class="impact-tile__value" id="abs-rate">-</span>
+          </div>
+          <div class="impact-tile">
+            <span class="impact-tile__icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </span>
+            <span class="impact-tile__label">Taux de presenteisme</span>
+            <span class="impact-tile__value" id="pres-rate">-</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="disclaimer">Outil de sensibilisation, pas de diagnostic.</footer>
+  </div>
+
+  <script src="maquette/mock-api.js?v=1.0.1"></script>
+  <script src="maquette/notes.js?v=1.1.0"></script>
+  <script src="maquette/mock-shell.js?v=1.1.0"></script>
+  <script src="static/vendor/chart.umd.min.js"></script>
+  <script src="static/js/screen.js?v=2.0.0"></script>
+  <script src="maquette/tests.js?v=1.1.0"></script>
+  <script src="mock-bar.js?v=1.0.1"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini-bilan LAMIFI</title>
+  <!-- Copie de resources/views/participant.blade.php (MAJ 13/12/2026 : data-days-per-quarter, data-evaluation-open). -->
+  <link rel="stylesheet" href="static/css/participant.css?v=2.0.0">
+  <link rel="stylesheet" href="maquette/mock-shell.css?v=1.0.0">
+</head>
+<body data-mock-view="participant">
+  <header class="app-header">
+    <img class="app-header__logo" src="static/images/logo-yodan.png" alt="Yodan">
+  </header>
+  <nav class="view-tabs" aria-label="Choix de l'espace">
+    <a href="#evaluation" class="view-tabs__tab" data-view="evaluation">Évaluation</a>
+    <a href="#sondage" class="view-tabs__tab" data-view="sondage">Sondages <span id="poll-live-dot" class="view-tabs__dot" hidden></span></a>
+    <!-- MAJ 13/12/2026 : onglet separe pour les pre-tests / post-tests (libelle selon la phase ouverte). -->
+    <a href="#test" class="view-tabs__tab" data-view="test"><span id="test-tab-label">Pré-test</span> <span id="test-live-dot" class="view-tabs__dot" hidden></span></a>
+  </nav>
+  <main id="app" data-session-code="DEMO42" data-session-epoch="" data-honeypot-field="website" data-days-per-quarter="63" data-evaluation-open="1">
+    <noscript>Ce questionnaire nécessite JavaScript.</noscript>
+  </main>
+  <section id="poll-view" class="poll-view" hidden>
+    <div id="poll-panel" class="poll-stack" hidden></div><!-- MAJ 13/12/2026 : conteneur de plusieurs cartes -->
+    <p id="poll-empty" class="poll-empty">Aucun sondage en cours. Le prochain apparaîtra ici automatiquement dès que l'animateur le lancera.</p>
+  </section>
+  <script src="maquette/mock-api.js?v=1.0.1"></script>
+  <script src="maquette/notes.js?v=1.1.0"></script>
+  <script src="maquette/mock-shell.js?v=1.1.0"></script>
+  <script src="static/js/participant.js?v=2.1.0"></script>
+  <script src="maquette/tests.js?v=1.1.0"></script>
+  <script src="mock-bar.js?v=1.0.1"></script>
+</body>
+</html>

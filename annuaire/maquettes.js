@@ -16,9 +16,20 @@ window.PROJETS = {
   "lonaci": { nom: "Lonaci", couleur: "#3c210e" },
   "entreprise-mutuelle": { nom: "Entreprise & Mutuelle", couleur: "#296DA8" },
   "lamifi": { nom: "LAMIFI V2", couleur: "#002C4C" },
+  "lamifi-pulse": { nom: "Lamifi Pulse", couleur: "#2b5797" },
 };
 
 window.MAQUETTES = [
+  {
+    dossier: "lamifi-pulse-sondages",
+    projet: "lamifi-pulse",
+    titre: "Mise à jour sondages : onglets, pré/post-tests et contraintes (v1.2)",
+    description: "Écrans actuels de l'app : pré/post-tests, sondages simultanés, aucun % côté participant, saisies bornées.",
+    tests: true,
+    ecrans: ["Participant : onglets Évaluation, Sondages, Pré-test / Post-test", "Console : onglets Session, Sondages en direct, Pré-test, Post-test", "Écran salle"],
+    roles: ["Participant", "Animateur", "Écran salle"],
+    maj: "2026-12-13",
+  },
   {
     dossier: "lamifi-espace-praticien",
     projet: "lamifi",
