@@ -68,7 +68,9 @@ function runTests() {
       assert(r.completedAt >= E.day(k.start) && r.completedAt < E.day(k.end) + D && r.completedAt <= NOW, `${r.pseudo} : hors période`);
       assert(E.isPhone(r.tel), `${r.pseudo} : téléphone`);
       assert(c.units.some((u) => u.id === r.unitId), `${r.pseudo} : région inconnue`);
-      if (c.emailPro) { eq(E.domainOf(r.email), E.domainOf(c.emailPro), `${r.pseudo} : domaine`); }
+      /* v1.9 : domaine de la région/entreprise choisie (e-mail pro propre, sinon celui du client), s'il y en a un. */
+      const dom = E.unitDomain(c, E.unitOf(db, c.id, r.unitId));
+      if (dom) { eq(E.domainOf(r.email), dom, `${r.pseudo} : domaine`); }
       if (r.inviteeId) { const i = E.byId(db.invitees, r.inviteeId); assert(i.email === r.email && i.pseudo === r.pseudo && i.campaignId === r.campaignId, `${r.pseudo} : invité incohérent`); }
     });
   });
@@ -557,11 +559,12 @@ function runTests() {
     E.setAccountActive(db, admin, psy.id, true, NOW + H);
     assert(E.psyRows(db, psy, NOW + H).length > 0, "réactivé");
   });
-  test("Campagnes · Admin Yodan : au moins un psychologue actif ; assistante sociale et médecin-conseil : leur mutuelle, sans psychologue ; attribution réservée à Yodan", (db) => {
+  test("Campagnes · Admin Yodan : psychologues facultatifs (actifs s'il en choisit) ; assistante sociale et médecin-conseil : leur mutuelle, sans psychologue ; attribution réservée à Yodan", (db) => {
     const admin = acc(db, "ADMIN_YODAN"), as = acc(db, "ASSISTANTE_SOCIALE", "C2");
     const psy = db.accounts.find((a) => a.role === "PSYCHOLOGUE" && a.active);
     const base = { nom: "Campagne test", test: "BSPA", start: "2026-12-01", end: "2026-12-20", liste: "nom;prénom;e-mail;téléphone;région\nKouassi;Awa;awa.k@mail.exemple.test;07 00 11 22 33;Centre" };
-    throws(() => E.createCampaign(db, admin, { ...base, clientId: "C2", psychologueIds: [] }, NOW), "Admin sans psychologue");
+    const k0 = E.createCampaign(db, admin, { ...base, nom: "Sans psychologue", clientId: "C2", psychologueIds: [] }, NOW);
+    eq(k0.psychologueIds, [], "Admin sans psychologue : campagne créée, à attribuer (comme l'application)");
     const inactive = db.accounts.find((a) => a.role === "PSYCHOLOGUE" && !a.active);
     throws(() => E.createCampaign(db, admin, { ...base, clientId: "C2", psychologueIds: [inactive.id] }, NOW), "psychologue désactivé");
     const k1 = E.createCampaign(db, admin, { ...base, clientId: "C2", psychologueIds: [psy.id, psy.id] }, NOW);
@@ -1025,7 +1028,8 @@ function runTests() {
 
   /* ---------- v1.7 : listes de configuration ; v1.8 : tableau CRUD, directions (nom, effectif), participants sans direction ---------- */
   test("Listes · directions / régions (nom, effectif) : modèle relu, en-têtes ignorées, doublons, valeurs existantes et effectif invalide refusés, liste vide", () => {
-    ["E", "M"].forEach((type) => {
+    /* v1.9 : le modèle Mutuelle / Assurance a une 3e colonne (e-mail pro), testée dans « E-mail pro par région/entreprise · tableau de saisie et modèle ». */
+    ["E"].forEach((type) => {
       const W = E.UNIT_WORD[type], tpl = E.listTemplate("units", type);
       eq(tpl.split(/\r?\n/)[0], `${W.one};effectif`, `${type} : en-tête du modèle`);
       eq(E.parseUnitList(tpl, type), { units: [1, 2, 3].map((n) => ({ nom: `${W.One} exemple ${n}`, effectif: 10 * n })), errors: [] }, `${type} : modèle relu`);
@@ -1150,6 +1154,127 @@ function runTests() {
   });
 
   /* ---------- Interface ---------- */
+  /* ---------- v1.9 (14/12/2026) : Région/entreprise, e-mail pro par région/entreprise, titulaire, Équipe Yodan ---------- */
+  test("Libellés · Mutuelle / Assurance : « Région/entreprise » (jamais « Région » seul) ; Entreprise : « Direction »", () => {
+    eq(E.UNIT_WORD.M, { one: "région/entreprise", many: "régions/entreprises", One: "Région/entreprise", Many: "Régions/entreprises" }, "libellés Mutuelle");
+    eq(E.UNIT_WORD.E.One, "Direction", "libellé Entreprise inchangé");
+    const A = window.APP, S = A.S, saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, ui: { ...S.ui }, logLen: S.db.log.length };
+    const app = document.getElementById("app");
+    try {
+      const seen = [];
+      /* « Région » ou « Régions » non suivi de « /entreprise » (on ignore les noms fictifs « région Ouest »). */
+      const look = (label) => { const t = app.innerText.replace(/région Ouest/gi, ""); if (/R[ée]gions?(?![s\/])/i.test(t)) { seen.push(label); } };
+      A.loginAs(acc(S.db, "ADMIN_YODAN").id);
+      A.go("clientForm", { clientId: "C2" }); look("fiche Mutuelle");
+      A.go("accounts", { clientId: "C2" }); look("comptes Mutuelle");
+      A.loginAs(acc(S.db, "ADMIN_MUTUELLE", "C2").id); A.go("delais"); look("délais");
+      A.loginAs(acc(S.db, "SUP_SECONDAIRE", "C2").id); A.go("dashboard"); look("tableau de bord superviseur secondaire");
+      eq(seen, [], "écrans avec « Région » seul");
+    } finally { Object.assign(S, { accountId: saved.accountId, mode: saved.mode, ui: saved.ui }); S.db.log.length = saved.logLen; if (saved.mode === "app") { S.screen = saved.screen; S.params = saved.params; } A.render(); }
+  });
+  test("E-mail pro par région/entreprise · domaine retenu : le sien, sinon celui du client, sinon aucun ; campagne ouverte si une entreprise est sans domaine", (db) => {
+    const c = E.byId(db.clients, "C5"), sigma = E.unitOf(db, "C5", "O1");
+    eq(E.unitDomain(c, sigma), "sigma.exemple.test", "domaine propre");
+    eq(E.unitDomain(c, E.unitOf(db, "C5", "O3")), "", "ni propre ni client : ouverte");
+    c.emailPro = "rh@omega.exemple.test";
+    eq(E.unitDomain(c, E.unitOf(db, "C5", "O3")), "omega.exemple.test", "repli sur le domaine du client");
+    eq(E.unitDomain(c, sigma), "sigma.exemple.test", "le domaine propre remplace celui du client");
+    const k = enCours(db, "C5");
+    eq(E.campaignDomains(db, k).sort(), ["omega.exemple.test", "sigma.exemple.test", "tau.exemple.test"], "domaines de la campagne générale");
+    eq(E.campaignDomains(db, { clientId: "C5", unitIds: ["O1"] }), ["sigma.exemple.test"], "campagne ciblée Sigma");
+    c.emailPro = "";
+    eq(E.campaignDomains(db, k), [], "une entreprise sans domaine ⇒ campagne ouverte");
+    eq(E.campaignDomains(db, enCours(db, "C1")), ["alpha.exemple.test"], "Entreprise : domaine du client pour toutes les directions");
+    eq(E.campaignDomains(db, enCours(db, "C2")), [], "Mutuelle par région, sans e-mail pro : ouverte");
+  });
+  test("E-mail pro par région/entreprise · parcours Assurance : accès, entreprises proposées, refus d'une entreprise qui n'accepte pas l'adresse", (db) => {
+    const k = enCours(db, "C5"), all = E.campaignUnitIds(db, k);
+    eq(E.unitsForEmail(db, k, "x@sigma.exemple.test"), ["O1", "O3"], "adresse Sigma : Sigma + l'entreprise ouverte");
+    eq(E.unitsForEmail(db, k, "x@mail.exemple.test"), ["O3"], "autre adresse : seulement l'entreprise ouverte");
+    eq(all, ["O1", "O2", "O3"], "campagne générale");
+    assert(E.checkParticipantAccess(db, k, "x@mail.exemple.test", NOW).ok, "campagne générale ouverte (Upsilon sans domaine)");
+    assert(E.profileErrors(db, k, profile("O1"), "x@mail.exemple.test").some((e) => e.includes("@sigma.exemple.test") && e.includes("région/entreprise")), "Sigma refusée hors domaine");
+    eq(E.profileErrors(db, k, profile("O1"), "x@sigma.exemple.test"), [], "Sigma acceptée avec son domaine");
+    const kc = { ...k, id: "KC", unitIds: ["O1", "O2"] };
+    const acc1 = E.checkParticipantAccess(db, kc, "x@mail.exemple.test", NOW);
+    assert(!acc1.ok && acc1.reason.includes("@sigma.exemple.test") && acc1.reason.includes("@tau.exemple.test"), "campagne ciblée Sigma + Tau : autre domaine refusé, domaines indiqués");
+    assert(E.checkParticipantAccess(db, kc, "y@tau.exemple.test", NOW).ok, "campagne ciblée : bon domaine accepté");
+    const r = E.submitResponse(db, k.id, { ...profile("O1"), email: "nouveau@sigma.exemple.test", answers: P.VERT }, NOW);
+    eq(r.unitId, "O1", "bilan enregistré dans Sigma");
+    throws(() => E.submitResponse(db, k.id, { ...profile("O1"), email: "autre@mail.exemple.test", answers: P.VERT }, NOW), "bilan refusé : Sigma hors domaine");
+  });
+  test("Page participant · Mutuelle / Assurance : champ « Région/entreprise », une page par client, choix filtré par l'adresse", (db) => {
+    assert(E.profileErrors(db, enCours(db, "C5"), profile(""), "x@mail.exemple.test").some((e) => e.includes("Choisissez votre région/entreprise")), "message « votre région/entreprise »");
+    const A = window.APP, S = A.S, saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, part: S.part, ui: { ...S.ui } };
+    const app = document.getElementById("app"), sel = document.getElementById("role-select");
+    const open = (clientId, email, step = "profile") => {
+      sel.value = `participant:${clientId}`; sel.dispatchEvent(new Event("change"));
+      Object.assign(S.part, { step, email, profile: { ...S.part.profile, consentDonnees: true, consentContact: true, consentAvis: true } }); A.render();
+      return app.innerText;
+    };
+    try {
+      assert(["C1", "C2", "C5"].every((id) => sel.querySelector(`option[value="participant:${id}"]`)), "une entrée participant par client avec une campagne en cours");
+      assert(open("C2", "x@mail.exemple.test").includes("Région/entreprise"), "Mutuelle Beta : « Région/entreprise »");
+      assert(open("C5", "x@sigma.exemple.test").includes("Région/entreprise"), "Assurance Omega : « Région/entreprise »");
+      eq([...app.querySelectorAll('select[name="unitId"] option')].map((o) => o.value).filter(Boolean), ["O1", "O3"], "seules les régions/entreprises qui acceptent l'adresse");
+      open("C5", "x@mail.exemple.test");
+      assert(app.querySelector('input[readonly][value="Upsilon Conseil (fictif)"]') && app.innerText.includes("Déduite de votre adresse"), "une seule possible : déduite de l'adresse");
+      assert(open("C1", "x@alpha.exemple.test").includes("Direction"), "Entreprise : « Direction »");
+    } finally { Object.assign(S, { accountId: saved.accountId, mode: saved.mode, part: saved.part, ui: saved.ui }); if (saved.mode === "app") { S.screen = saved.screen; S.params = saved.params; } A.render(); }
+  });
+  test("E-mail pro par région/entreprise · tableau de saisie et modèle : 3e colonne facultative (Mutuelle seulement), e-mail invalide refusé", () => {
+    const ok = E.checkUnitRows([{ nom: "Entreprise Lambda", effectif: "12", emailPro: "RH@Lambda.exemple.test" }, { nom: "Région Sud-Ouest", effectif: "", emailPro: "" }], "M");
+    eq(ok, { units: [{ nom: "Entreprise Lambda", effectif: 12, emailPro: "rh@lambda.exemple.test" }, { nom: "Région Sud-Ouest", effectif: null, emailPro: "" }], errors: [] }, "lignes valides");
+    eq(E.checkUnitRows([{ nom: "Lambda", effectif: "", emailPro: "pas-un-email" }], "M").errors.length, 1, "e-mail invalide refusé");
+    eq(E.checkUnitRows([{ nom: "Production", effectif: "3", emailPro: "rh@x.exemple.test" }], "E").units, [{ nom: "Production", effectif: 3 }], "Entreprise : colonne ignorée");
+    const tpl = E.listTemplate("units", "M");
+    assert(tpl.split(/\r?\n/)[0].includes("e-mail pro"), "en-tête du modèle Mutuelle");
+    const back = E.parseUnitList(tpl, "M");
+    eq([back.errors, back.units.length, back.units[1].emailPro], [[], 3, "rh@entreprise2.exemple.test"], "modèle relu sans erreur");
+    assert(E.clientErrors({ accounts: [] }, { nom: "X", type: "M", effectif: 10, secteur: "K", tests: ["BSPA"], units: ["A"], id: "C9", unitEmails: { u1: "faux" } }).some((e) => e.includes("invalide")), "e-mail d'une région/entreprise existante vérifié");
+  });
+  test("E-mail pro par région/entreprise · liste d'une campagne : domaines de la cible", (db) => {
+    const row = (email) => [{ nom: "Exemple", prenom: "Camille", email, tel: "07 00 11 22 33" }];
+    eq(E.checkInviteeRows(db, "C5", row("a@mail.exemple.test"), ["O1"]).errors.length, 1, "cible Sigma : autre domaine refusé");
+    eq(E.checkInviteeRows(db, "C5", row("a@sigma.exemple.test"), ["O1"]).errors, [], "cible Sigma : bon domaine");
+    eq(E.checkInviteeRows(db, "C5", row("a@mail.exemple.test"), []).errors, [], "campagne générale ouverte (Upsilon sans domaine)");
+    eq(E.checkInviteeRows(db, "C2", row("a@mail.exemple.test"), []).errors, [], "Mutuelle par région : ouverte");
+    eq(E.checkInviteeRows(db, "C1", row("a@mail.exemple.test")).errors.length, 1, "Entreprise : domaine du client inchangé");
+  });
+  test("Campagnes · titulaire du compte : premier participant si coché, e-mail du compte seul, pas de doublon, domaine contrôlé", (db) => {
+    const admin = acc(db, "ADMIN_YODAN");
+    const base = { nom: "Avec titulaire", test: "BSPA", start: "2026-12-01", end: "2026-12-20", invitees: [{ nom: "Kouassi", prenom: "Awa", email: "awa.k@mail.exemple.test", tel: "07 00 11 22 33" }] };
+    const h = E.holderOf(db, "C2");
+    eq([h.role, h.email], ["ADMIN_MUTUELLE", "admin.mutuelle@beta.exemple.test"], "Mutuelle : l'Administrateur");
+    eq(E.holderOf(db, "C1").role, "SUP_PRINCIPAL", "Entreprise : le superviseur principal");
+    const k = E.createCampaign(db, admin, { ...base, clientId: "C2", holder: true }, NOW);
+    const inv = db.invitees.filter((i) => i.campaignId === k.id);
+    eq(inv.map((i) => [i.email, i.nom, i.tel]), [[h.email, "", ""], ["awa.k@mail.exemple.test", "Kouassi", "07 00 11 22 33"]], "titulaire en premier, sans nom ni téléphone");
+    const row = E.participantRows(db, admin, k.id, NOW).find((r) => r.email === h.email);
+    assert(row.nom.includes("Titulaire"), "affiché « Titulaire du compte » tant qu'il n'a pas répondu");
+    const k2 = E.createCampaign(db, admin, { ...base, nom: "Sans titulaire", clientId: "C2", holder: false }, NOW);
+    eq(db.invitees.filter((i) => i.campaignId === k2.id).length, 1, "case décochée : pas de titulaire");
+    const k3 = E.createCampaign(db, admin, { ...base, nom: "Titulaire déjà listé", clientId: "C2", holder: true, invitees: [{ nom: "Aka", prenom: "Serge", email: h.email, tel: "07 00 11 22 34" }] }, NOW);
+    eq(db.invitees.filter((i) => i.campaignId === k3.id).map((i) => i.nom), ["Aka"], "déjà dans la liste : la ligne de la liste est gardée");
+    throws(() => E.createCampaign(db, admin, { ...base, nom: "Cible Sigma", clientId: "C5", holder: true, unitIds: ["O1"], invitees: [{ nom: "Exemple", prenom: "Camille", email: "c@sigma.exemple.test", tel: "07 00 11 22 35" }] }, NOW), "titulaire (admin@omega) hors du domaine de la cible refusé");
+  });
+  test("Équipe Yodan · création, refus sur soi-même, au moins un compte actif, accès réservé à l'Admin Yodan", (db) => {
+    const admins = db.accounts.filter((a) => a.role === "ADMIN_YODAN");
+    eq(admins.length, 2, "jeu fictif : deux Admin Yodan nominatifs");
+    const [me1, other] = admins;
+    throws(() => E.createYodanAdmin(db, acc(db, "PSYCHOLOGUE"), { nom: "X", email: "x@yodan.exemple.test" }, NOW), "un psychologue ne crée pas d'Admin Yodan");
+    throws(() => E.createYodanAdmin(db, me1, { nom: "Doublon", email: other.email }, NOW), "e-mail déjà utilisé");
+    const n = E.createYodanAdmin(db, me1, { nom: "Nouvelle Personne", email: "Nouvelle.Personne@yodan.exemple.test" }, NOW);
+    eq([n.role, n.clientId, n.mustChange, n.email], ["ADMIN_YODAN", null, true, "nouvelle.personne@yodan.exemple.test"], "compte créé, mot de passe temporaire");
+    throws(() => E.setYodanAdminActive(db, me1, me1.id, false, NOW), "pas sur son propre compte");
+    E.setYodanAdminActive(db, me1, other.id, false, NOW);
+    E.setYodanAdminActive(db, me1, n.id, false, NOW);
+    eq(db.accounts.filter((a) => a.role === "ADMIN_YODAN" && a.active).map((a) => a.id), [me1.id], "un seul actif restant");
+    throws(() => E.setYodanAdminActive(db, n, me1.id, false, NOW), "un compte désactivé n'agit pas");
+    E.setYodanAdminActive(db, me1, other.id, true, NOW);
+    assert(other.active && db.log.some((l) => l.action.includes("Réactivation de compte (Admin Yodan)")), "réactivation tracée");
+    assert(E.canAccess(me1, "team", db) && !E.canAccess(acc(db, "PSYCHOLOGUE"), "team", db) && !E.canAccess(acc(db, "ADMIN_MUTUELLE"), "team", db), "onglet réservé à l'Admin Yodan");
+  });
   test("Interface · chaque compte actif ouvre son espace sans erreur et sans débordement horizontal en mobile ; fiche d'entretien et validation aussi", () => {
     const A = window.APP, S = A.S;
     const saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, device: S.device, logLen: S.db.log.length, ui: { ...S.ui } };
@@ -1170,6 +1295,9 @@ function runTests() {
           A.go("interviews"); check("onglet Entretiens (Admin Yodan)");
           const row = E.psyRows(S.db, a, S.now)[0]; if (row) { A.go("interview", { responseId: row.responseId }); check("fiche d'entretien (Admin Yodan)"); }
           A.go("campaigns", { clientId: "C2" }); check("campagnes avec « Rouvrir » / « Prolonger »");
+          A.go("team"); check("onglet Équipe Yodan");
+          A.go("clientForm", { clientId: "C2" }); check("fiche Mutuelle (e-mail pro par région/entreprise)");
+          A.go("campaignForm", { clientId: "C2" }); check("création de campagne (titulaire)");
         }
         if (a.role === "ASSISTANTE_SOCIALE") { A.go("campaigns"); check(`${a.email} / campagnes`); }
       });

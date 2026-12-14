@@ -1,5 +1,7 @@
 /*
  * Plateforme Entreprise & Mutuelle (v1.6) — modèle, règles métier et données fictives.
+ * v1.9 (14/12/2026) : libellé « Région/entreprise » (Mutuelle / Assurance) ; e-mail pro facultatif par région/entreprise ;
+ *   titulaire du compte proposé comme premier participant ; psychologues facultatifs à la création ; onglet Équipe Yodan.
  * v1.5 : entretien psychologue systématique ; avis orienté décision ;
  * aucune décision ni prise en charge avant la validation de l'avis ; le délai Mutuelle démarre à cette validation.
  * v1.6 : avis du psychologue (concordance, synthèse, orientation) et rapport d'entretien GÉNÉRÉ dans l'application
@@ -61,7 +63,7 @@
     E: ["SUP_PRINCIPAL"],
     M: ["ADMIN_MUTUELLE", "ASSISTANTE_SOCIALE", "SUP_PRINCIPAL", "SUP_SECONDAIRE", "VALIDATEUR"],
   };
-  const UNIT_WORD = { E: { one: "direction", many: "directions", One: "Direction", Many: "Directions" }, M: { one: "région", many: "régions", One: "Région", Many: "Régions" } };
+  const UNIT_WORD = { E: { one: "direction", many: "directions", One: "Direction", Many: "Directions" }, M: { one: "région/entreprise", many: "régions/entreprises", One: "Région/entreprise", Many: "Régions/entreprises" } };
 
   const ZONES = ["VERT", "ORANGE", "ROUGE"];
   const ZONE = {
@@ -323,6 +325,23 @@
   }
   /** Directions / régions couvertes par une campagne : celles ciblées, sinon toutes celles du client. */
   function campaignUnitIds(db, k) { return k.unitIds && k.unitIds.length ? k.unitIds.slice() : byId(db.clients, k.clientId).units.map((u) => u.id); }
+  /**
+   * E-mail pro par région/entreprise (v1.9, 14/12/2026, Mutuelle / Assurance) : facultatif, comme celui du client.
+   * Domaine retenu pour une région/entreprise : le sien, sinon celui du client, sinon aucun (ouverte à tous).
+   * Hypothèse à valider : le domaine de la région/entreprise remplace celui du client (il ne s'y ajoute pas).
+   */
+  function unitDomain(client, unit) { return domainOf(unit && unit.emailPro) || domainOf(client.emailPro); }
+  /** Domaines exigés par une campagne (ses régions/entreprises), sans doublon ; [] si l'une d'elles est ouverte à tous. */
+  function campaignDomains(db, k) {
+    const c = byId(db.clients, k.clientId), doms = campaignUnitIds(db, k).map((id) => unitDomain(c, c.units.find((u) => u.id === id)));
+    return doms.some((d) => !d) ? [] : [...new Set(doms)];
+  }
+  /** Régions/entreprises de la campagne qui acceptent cet e-mail (domaine identique ou aucun domaine exigé). */
+  function unitsForEmail(db, k, email) {
+    const c = byId(db.clients, k.clientId), dom = domainOf(email);
+    return campaignUnitIds(db, k).filter((id) => { const d = unitDomain(c, c.units.find((u) => u.id === id)); return !d || d === dom; });
+  }
+  const domainsText = (doms) => doms.map((d) => `@${d}`).join(", ");
   /** Option client réglée par l'Admin Yodan : le superviseur principal peut créer des campagnes. */
   const supCreatesCampaigns = (client) => !!(client && client.options && client.options.supCreeCampagnes);
 
@@ -416,7 +435,7 @@
   }
   /* ================= Droits par rôle ================= */
   const SCREENS = {
-    ADMIN_YODAN: ["clients", "clientForm", "accounts", "campaigns", "campaignForm", "campaign", "participants", "detail", "validation", "care", "history", "psychologues", "interviews", "interview"],
+    ADMIN_YODAN: ["clients", "clientForm", "accounts", "campaigns", "campaignForm", "campaign", "participants", "detail", "validation", "care", "history", "psychologues", "interviews", "interview", "team"],
     PSYCHOLOGUE: ["interviews", "interview"],
     SUP_PRINCIPAL: ["dashboard"],
     ADMIN_MUTUELLE: ["accounts", "delais", "history"],
@@ -544,9 +563,9 @@
     if (account.role === "ADMIN_YODAN") {
       if (s.state !== "PENDING") { fail("Ce cas est déjà décidé."); }
     } else if (account.role === "VALIDATEUR") {
-      if (!canSeeResponse(db, account, r, now)) { fail("Ce cas n'est pas dans vos régions ou n'est plus en attente."); }
+      if (!canSeeResponse(db, account, r, now)) { fail("Ce cas n'est pas dans vos régions/entreprises ou n'est plus en attente."); }
     } else if (account.role === "SUP_SECONDAIRE") {
-      if (!canSeeResponse(db, account, r, now)) { fail("Ce cas n'est pas dans vos régions ou n'est plus modifiable."); }
+      if (!canSeeResponse(db, account, r, now)) { fail("Ce cas n'est pas dans vos régions/entreprises ou n'est plus modifiable."); }
       if (s.state === "PROVISIONAL") { s.decision.revokedAt = now; s.decision.revokedBy = account.id; }
     } else { fail("Action non autorisée pour ce rôle."); }
     db.seq.dec += 1;
@@ -559,7 +578,7 @@
   function revoke(db, account, responseId, now) {
     const r = byId(db.responses, responseId);
     if (!r) { fail("Cas introuvable."); }
-    if (account.role !== "SUP_SECONDAIRE" || !canSeeResponse(db, account, r, now)) { fail("Seul le superviseur secondaire de la région peut annuler une décision."); }
+    if (account.role !== "SUP_SECONDAIRE" || !canSeeResponse(db, account, r, now)) { fail("Seul le superviseur secondaire de la région/entreprise peut annuler une décision."); }
     const s = careState(db, r, now);
     if (s.state !== "PROVISIONAL") { fail("Aucune décision annulable : le délai est écoulé ou le cas est en attente."); }
     s.decision.revokedAt = now; s.decision.revokedBy = account.id;
@@ -790,6 +809,33 @@
     addLog(db, { at: now, actorId: actor.id, clientId: null, action: "Création de compte (Psychologue) et invitation", target: a.email });
     return a;
   }
+  /* ---------- Équipe Yodan (comme l'application) : comptes Admin Yodan nominatifs, toujours au moins un actif ---------- */
+  function yodanAdminErrors(db, actor, draft) {
+    const e = [];
+    if (actor.role !== "ADMIN_YODAN") { e.push("Seul un Admin Yodan gère l'équipe Yodan."); }
+    if (!String(draft.nom || "").trim()) { e.push("Le nom est obligatoire."); }
+    if (!isEmail(draft.email)) { e.push("E-mail invalide."); }
+    else if (db.accounts.some((a) => a.email === String(draft.email).trim().toLowerCase())) { e.push("Cet e-mail est déjà utilisé par un autre compte."); }
+    return e;
+  }
+  function createYodanAdmin(db, actor, draft, now) {
+    const errs = yodanAdminErrors(db, actor, draft);
+    if (errs.length) { const e = new Error(errs.join(" ")); e.business = true; e.list = errs; throw e; }
+    db.seq.acc += 1;
+    const a = { id: "U" + db.seq.acc, clientId: null, nom: draft.nom.trim(), email: draft.email.trim().toLowerCase(), role: "ADMIN_YODAN", units: [], active: true, mustChange: true, lastLogin: null, createdAt: now };
+    db.accounts.push(a);
+    addLog(db, { at: now, actorId: actor.id, clientId: null, action: "Création de compte (Admin Yodan)", target: a.email });
+    return a;
+  }
+  /** Désactivation / réactivation d'un Admin Yodan : jamais son propre compte, jamais le dernier compte actif. */
+  function setYodanAdminActive(db, actor, accountId, active, now) {
+    const a = byId(db.accounts, accountId);
+    if (actor.role !== "ADMIN_YODAN" || !actor.active || !a || a.role !== "ADMIN_YODAN") { fail("Action non autorisée."); }
+    if (a.id === actor.id) { fail("Vous ne pouvez pas modifier votre propre compte."); }
+    if (!active && db.accounts.filter((x) => x.role === "ADMIN_YODAN" && x.active && x.id !== a.id).length === 0) { fail("Il doit rester au moins un compte Admin Yodan actif."); }
+    a.active = active;
+    addLog(db, { at: now, actorId: actor.id, clientId: null, action: active ? "Réactivation de compte (Admin Yodan)" : "Désactivation de compte (Admin Yodan)", target: a.email });
+  }
   /** Campagnes et avis (en cours / validés) d'un psychologue (pour l'onglet Psychologue). */
   function psychologueStats(db, psyId, now) {
     const camps = db.campaigns.filter((k) => k.psychologueIds.includes(psyId));
@@ -845,7 +891,7 @@
       if (draft.role === "SUP_PRINCIPAL" && others.some((a) => a.role === "SUP_PRINCIPAL")) { errors.push("Un seul superviseur principal par client : désactivez d'abord l'actuel."); }
       if (draft.role === "ADMIN_MUTUELLE" && others.some((a) => a.role === "ADMIN_MUTUELLE")) { errors.push("Un seul Administrateur actif par mutuelle."); }
       if (["VALIDATEUR", "SUP_SECONDAIRE"].includes(draft.role)) {
-        if (!draft.units || !draft.units.length) { errors.push("Attribuez au moins une région."); }
+        if (!draft.units || !draft.units.length) { errors.push("Attribuez au moins une région/entreprise."); }
         (draft.units || []).forEach((uid) => {
           const taken = others.find((a) => a.role === draft.role && a.units.includes(uid));
           if (taken) { errors.push(`${unitOf(db, c.id, uid).nom} a déjà un ${ROLES[draft.role].toLowerCase()} (${taken.nom}).`); }
@@ -864,7 +910,7 @@
     if (draft.id) {
       a = byId(db.accounts, draft.id);
       Object.assign(a, { nom: draft.nom.trim(), email: draft.email.trim().toLowerCase(), role: draft.role, units });
-      addLog(db, { at: now, actorId: actor.id, clientId: a.clientId, onBehalf, action: "Modification de compte (rôle / régions)", target: a.email });
+      addLog(db, { at: now, actorId: actor.id, clientId: a.clientId, onBehalf, action: "Modification de compte (rôle / régions/entreprises)", target: a.email });
     } else {
       db.seq.acc += 1;
       a = { id: "U" + db.seq.acc, clientId: draft.clientId, nom: draft.nom.trim(), email: draft.email.trim().toLowerCase(), role: draft.role, units, active: true, mustChange: true, lastLogin: null, createdAt: now };
@@ -913,13 +959,16 @@
     if (!(Number(draft.effectif) > 0)) { e.push("L'effectif doit être un nombre positif."); }
     /* Effectifs par direction / région (v1.6) : facultatifs, entiers ≥ 0. Un écart avec l'effectif global n'est qu'un avertissement. */
     const badUnit = Object.values(draft.unitEffectifs || {}).some((v) => v !== "" && v != null && !(Number.isInteger(Number(v)) && Number(v) >= 0));
-    if (badUnit) { e.push(`Effectif par ${draft.type === "M" ? "région" : "direction"} : nombre entier positif ou nul, ou case vide.`); }
+    if (badUnit) { e.push(`Effectif par ${UNIT_WORD[draft.type === "M" ? "M" : "E"].one} : nombre entier positif ou nul, ou case vide.`); }
+    /* E-mail pro par région/entreprise (v1.9, Mutuelle / Assurance) : facultatif ; s'il est saisi, il doit être valide. */
+    const badMail = Object.values(draft.unitEmails || {}).filter((v) => String(v || "").trim() && !isEmail(v));
+    if (draft.type === "M" && badMail.length) { e.push(`E-mail professionnel de région/entreprise invalide (${badMail.map((v) => String(v).trim()).join(", ")}).`); }
     if (!SECTEURS.some(([k]) => k === draft.secteur)) { e.push("Choisissez un secteur d'activité."); }
     if (!["E", "M"].includes(draft.type)) { e.push("Choisissez le type de client."); }
     if (!draft.tests || !draft.tests.length) { e.push("Cochez au moins un test."); }
     const units = (draft.units || []).map((u) => u.trim()).filter(Boolean);
-    if (!units.length) { e.push(`Saisissez au moins une ${draft.type === "M" ? "région" : "direction"}.`); }
-    if (new Set(units.map((u) => u.toLowerCase())).size !== units.length) { e.push("Une direction/région est en double."); }
+    if (!units.length) { e.push(`Saisissez au moins une ${UNIT_WORD[draft.type === "M" ? "M" : "E"].one}.`); }
+    if (new Set(units.map((u) => u.toLowerCase())).size !== units.length) { e.push(`Une ${UNIT_WORD[draft.type === "M" ? "M" : "E"].one} est en double.`); }
     if (!draft.id) {
       if (!String(draft.compteNom || "").trim()) { e.push("Le nom du compte principal est obligatoire."); }
       if (!isEmail(draft.compteEmail)) { e.push("E-mail du compte principal invalide."); }
@@ -937,13 +986,14 @@
     if (st === "A_VENIR") { return { ok: false, reason: `Cette campagne ouvrira le ${fmtDate(day(campaign.start))}.` }; }
     if (st === "TERMINEE") { return { ok: false, reason: "Cette campagne est terminée." }; }
     if (!isEmail(email)) { return { ok: false, reason: "Saisissez une adresse e-mail valide." }; }
-    if (c.emailPro && domainOf(email) !== domainOf(c.emailPro)) { return { ok: false, reason: `Utilisez votre adresse professionnelle (@${domainOf(c.emailPro)}).` }; }
+    if (!unitsForEmail(db, campaign, email).length) { return { ok: false, reason: `Utilisez votre adresse professionnelle (${domainsText(campaignDomains(db, campaign))}).` }; }
     const e = email.trim().toLowerCase();
     if (db.responses.some((r) => r.campaignId === campaign.id && r.email === e)) { return { ok: false, reason: "Cette adresse a déjà répondu à cette campagne. Une seule réponse est possible." }; }
     return { ok: true };
   }
 
-  function profileErrors(db, campaign, p) {
+  /** `email` (facultatif) : la région/entreprise choisie doit accepter son domaine (v1.9). */
+  function profileErrors(db, campaign, p, email = p.email) {
     const e = [];
     const c = byId(db.clients, campaign.clientId);
     if (!p.consentDonnees || !p.consentContact) { e.push("Les consentements sont nécessaires pour commencer."); }
@@ -951,6 +1001,7 @@
     if (!String(p.nom || "").trim() || !String(p.prenom || "").trim()) { e.push("Nom et prénom obligatoires."); }
     if (!isPhone(p.tel)) { e.push("Téléphone obligatoire (10 chiffres)."); }
     if (!campaignUnitIds(db, campaign).includes(p.unitId)) { e.push(`Choisissez votre ${UNIT_WORD[c.type].one}${campaign.unitIds && campaign.unitIds.length ? " parmi celles de la campagne" : ""}.`); }
+    else if (email && !unitsForEmail(db, campaign, email).includes(p.unitId)) { e.push(`Votre adresse e-mail ne correspond pas à cette ${UNIT_WORD[c.type].one} (@${unitDomain(c, unitOf(db, c.id, p.unitId))}).`); }
     if (!OPTIONS.genre.includes(p.genre)) { e.push("Genre obligatoire."); }
     if (!OPTIONS.age.includes(p.age)) { e.push("Tranche d'âge obligatoire."); }
     if (!OPTIONS.anciennete.includes(p.ancEnt)) { e.push("Ancienneté dans l'entreprise obligatoire."); }
@@ -1008,26 +1059,30 @@
   function checkUnitRows(rows, type, existing = []) {
     const units = [], errors = [], seen = new Set(existing.map((n) => n.toLowerCase()));
     (rows || []).forEach((row, i) => {
-      const nom = String(row.nom ?? "").trim(), raw = String(row.effectif ?? "").trim(), n = i + 1;
-      if (!nom && !raw) { return; }
+      /* v1.9 : Mutuelle / Assurance ⇒ troisième colonne facultative, l'e-mail pro de la région/entreprise (ignorée pour une Entreprise). */
+      const nom = String(row.nom ?? "").trim(), raw = String(row.effectif ?? "").trim(), mail = type === "M" ? String(row.emailPro ?? "").trim().toLowerCase() : "", n = i + 1;
+      if (!nom && !raw && !mail) { return; }
       if (!nom) { errors.push(`Ligne ${n} : nom de la ${UNIT_WORD[type].one} obligatoire.`); return; }
       if (seen.has(nom.toLowerCase())) { errors.push(`Ligne ${n} : « ${nom} » ${existing.some((x) => x.toLowerCase() === nom.toLowerCase()) ? "existe déjà" : "est en double"}.`); return; }
       if (raw && !/^\d+$/.test(raw)) { errors.push(`Ligne ${n} : effectif de « ${nom} » : nombre entier positif ou nul, ou case vide.`); return; }
-      seen.add(nom.toLowerCase()); units.push({ nom, effectif: raw === "" ? null : Number(raw) });
+      if (mail && !isEmail(mail)) { errors.push(`Ligne ${n} : e-mail professionnel de « ${nom} » invalide (ou case vide).`); return; }
+      seen.add(nom.toLowerCase()); units.push({ nom, effectif: raw === "" ? null : Number(raw), ...(type === "M" ? { emailPro: mail } : {}) });
     });
     return { units, errors };
   }
-  /** Fichier importé (modèle « direction;effectif ») → lignes du tableau. Lignes vides et en-têtes ignorées, où qu'elles soient (imports successifs). */
+  /** Fichier importé (modèle « direction;effectif » ou « région/entreprise;effectif;e-mail pro ») → lignes du tableau. Lignes vides et en-têtes ignorées, où qu'elles soient (imports successifs). */
   function unitRowsFromText(text, type) {
+    const heads = [UNIT_WORD[type].one, UNIT_WORD[type].One, "nom", "région", "Région", "direction", "Direction"];
     return String(text || "").split(/\r?\n/).map((line) => csvCols(line, /[;\t]/))
-      .filter((c) => c.some(Boolean) && ![UNIT_WORD[type].one, UNIT_WORD[type].One, "nom"].includes(c[0]))
-      .map((c) => ({ nom: c[0] || "", effectif: c[1] || "" }));
+      .filter((c) => c.some(Boolean) && !heads.includes(c[0]))
+      .map((c) => ({ nom: c[0] || "", effectif: c[1] || "", emailPro: type === "M" ? c[2] || "" : "" }));
   }
   /** Raccourci : fichier → contrôle. */
   function parseUnitList(text, type, existing = []) { return checkUnitRows(unitRowsFromText(text, type), type, existing); }
   /** Modèle CSV téléchargeable (données fictives). `kind` : "units" ou "invitees" (dans ce cas `c` = client, pour le domaine et les directions). */
   function listTemplate(kind, type, c = null) {
     const W = UNIT_WORD[type];
+    if (kind === "units" && type === "M") { return toCsv([[W.one, "effectif", "e-mail pro"], ["Région exemple 1", 10, ""], ["Entreprise exemple 2", 20, "rh@entreprise2.exemple.test"], ["Région exemple 3", 30, ""]]); }
     if (kind === "units") { return toCsv([[W.one, "effectif"], ...[1, 2, 3].map((n) => [`${W.One} exemple ${n}`, 10 * n])]); }
     /* v1.8 : plus de colonne direction / région (la personne la choisit au questionnaire). */
     const dom = c && c.emailPro ? domainOf(c.emailPro) : "exemple.test";
@@ -1042,8 +1097,11 @@
    * Plus de direction / région : la personne la choisit au questionnaire (parmi celles de la campagne si elle est ciblée).
    * @returns {{ rows: {nom: string, prenom: string, email: string, tel: string}[], errors: string[] }}
    */
-  function checkInviteeRows(db, clientId, list) {
+  function checkInviteeRows(db, clientId, list, unitIds = []) {
     const c = byId(db.clients, clientId);
+    /* v1.9 : domaines acceptés = ceux des régions/entreprises ciblées (ou de toutes) ; [] = ouverte à tous. */
+    const k0 = { clientId, unitIds: (unitIds || []).filter((id) => c.units.some((u) => u.id === id)) };
+    const doms = campaignDomains(db, k0);
     const rows = [], errors = [], seen = new Set();
     (list || []).forEach((row, i) => {
       const [nom, prenom, email, tel] = ["nom", "prenom", "email", "tel"].map((k) => String(row[k] ?? "").trim());
@@ -1051,7 +1109,7 @@
       const n = i + 1;
       if (!nom || !prenom) { errors.push(`Ligne ${n} : nom et prénom obligatoires.`); return; }
       if (!isEmail(email)) { errors.push(`Ligne ${n} : e-mail invalide.`); return; }
-      if (c.emailPro && domainOf(email) !== domainOf(c.emailPro)) { errors.push(`Ligne ${n} : l'e-mail n'est pas en @${domainOf(c.emailPro)}.`); return; }
+      if (doms.length && !doms.includes(domainOf(email))) { errors.push(`Ligne ${n} : l'e-mail n'est pas en ${domainsText(doms)}.`); return; }
       if (!isPhone(tel)) { errors.push(`Ligne ${n} : téléphone obligatoire (10 chiffres).`); return; }
       const e = email.toLowerCase();
       if (seen.has(e)) { errors.push(`Ligne ${n} : e-mail en double.`); return; }
@@ -1067,7 +1125,28 @@
       .map(([nom = "", prenom = "", email = "", tel = ""]) => ({ nom, prenom, email, tel }));
   }
   /** Raccourci : fichier → contrôle. */
-  function parseInviteeList(db, clientId, text) { return checkInviteeRows(db, clientId, inviteeRowsFromText(text)); }
+  function parseInviteeList(db, clientId, text, unitIds = []) { return checkInviteeRows(db, clientId, inviteeRowsFromText(text), unitIds); }
+
+  /**
+   * Compte titulaire du client (comme l'application) : superviseur principal (Entreprise) ou Administrateur (Mutuelle / Assurance), actif.
+   * Proposé par défaut comme premier participant de chaque nouvelle campagne.
+   */
+  function holderOf(db, clientId) {
+    const c = byId(db.clients, clientId);
+    return db.accounts.find((a) => a.clientId === clientId && a.active && a.role === (c.type === "M" ? "ADMIN_MUTUELLE" : "SUP_PRINCIPAL")) || null;
+  }
+  /**
+   * Personnes à inviter (comme l'application) : le titulaire en premier si coché (seul l'e-mail de son compte ; il complète nom,
+   * téléphone et région/entreprise au questionnaire), puis la liste. S'il figure déjà dans la liste, la ligne de la liste est gardée.
+   */
+  function inviteesWithHolder(db, c, parsed, draft) {
+    const h = draft.holder ? holderOf(db, c.id) : null;
+    if (!h) { return parsed; }
+    const doms = campaignDomains(db, { clientId: c.id, unitIds: draft.unitIds || [] });
+    if (doms.length && !doms.includes(domainOf(h.email))) { return { rows: parsed.rows, errors: [`Titulaire : son e-mail n'est pas en ${domainsText(doms)}.`, ...parsed.errors] }; }
+    if (parsed.rows.some((r) => r.email === h.email)) { return parsed; }
+    return { rows: [{ nom: "", prenom: "", email: h.email, tel: "", titulaire: true }, ...parsed.rows], errors: parsed.errors };
+  }
 
   /**
    * Création de campagne : Admin Yodan (avec au moins un psychologue actif) ; assistante sociale / médecin-conseil (niveau 1) de la mutuelle ;
@@ -1087,7 +1166,7 @@
       else if (!supCreatesCampaigns(c)) { errs.push("La création de campagnes n'est pas activée pour votre organisation (option réglée par Yodan)."); }
       if (psyIds.length) { errs.push("L'attribution des psychologues est réservée à l'Admin Yodan."); }
     } else if (actor.role === "ADMIN_YODAN") {
-      if (!psyIds.length) { errs.push("Attribuez au moins un psychologue à la campagne."); }
+      /* Comme l'application : psychologues facultatifs à la création (attribuables ensuite) ; s'il en choisit, ils doivent être actifs. */
       if (psyIds.some((id) => { const p = byId(db.accounts, id); return !p || p.role !== "PSYCHOLOGUE" || !p.active; })) { errs.push("Seuls des psychologues actifs peuvent être attribués."); }
     } else { errs.push("Action non autorisée pour ce rôle."); }
     if (!c.active) { errs.push("Client désactivé."); }
@@ -1096,7 +1175,8 @@
     if (!draft.start || !draft.end || day(draft.end) < day(draft.start)) { errs.push("La date de fin doit suivre la date de début."); }
     const unitIds = [...new Set(draft.unitIds || [])];
     if (unitIds.some((id) => !c.units.some((u) => u.id === id))) { errs.push(`${UNIT_WORD[c.type].One} ciblée inconnue pour ce client.`); }
-    const parsed = draft.invitees ? checkInviteeRows(db, c.id, draft.invitees) : parseInviteeList(db, c.id, draft.liste);
+    const listed = draft.invitees ? checkInviteeRows(db, c.id, draft.invitees, unitIds) : parseInviteeList(db, c.id, draft.liste, unitIds);
+    const parsed = inviteesWithHolder(db, c, listed, { ...draft, unitIds });
     if (!parsed.rows.length) { errs.push("La liste des personnes à évaluer est vide."); }
     if (parsed.errors.length) { errs.push(...parsed.errors); }
     if (errs.length) { const e = new Error(errs.join(" ")); e.business = true; e.list = errs; throw e; }
@@ -1266,7 +1346,7 @@
     const last = i && i.reminders.length ? Math.max(...i.reminders.filter((t) => t <= now), -Infinity) : null;
     return {
       key: (r ? r.id : i.id), inviteeId: i ? i.id : null, responseId: r ? r.id : null, pseudo: src.pseudo,
-      nom: `${src.prenom} ${src.nom}`, email: src.email, tel: src.tel, unitId: r ? r.unitId : null, horsListe: !i,
+      nom: `${src.prenom} ${src.nom}`.trim() || "Titulaire du compte (à compléter au questionnaire)", email: src.email, tel: src.tel, unitId: r ? r.unitId : null, horsListe: !i,
       statut: r ? ZONE[r.result.profil].statut : "Sans réponse", zone: r ? r.result.profil : null, scoreGlobal: r ? r.result.scoreGlobal : null,
       entretien: r ? interviewState(r, now) : null, lastReminder: Number.isFinite(last) ? last : null,
       care: r ? careState(db, r, now).state : null,
@@ -1312,7 +1392,7 @@
     const between = (a, b) => a + rnd() * (b - a);
     const db = { clients: [], accounts: [], campaigns: [], invitees: [], responses: [], log: [], seq: { log: 0, dec: 0, acc: 0, camp: 0, inv: 0, resp: 0, client: 0, share: 0 } };
     /* Effectif daté par direction / région (v1.6) : [id, nom, délai, [[date, valeur]…]]. Gamma : somme ≠ global, pour montrer l'avertissement. */
-    const units = (list) => list.map(([id, nom, delayDays, eff]) => ({ id, nom, delayDays, effectifs: eff.map(([date, valeur]) => ({ date, valeur })) }));
+    const units = (list) => list.map(([id, nom, delayDays, eff, emailPro]) => ({ id, nom, delayDays, effectifs: eff.map(([date, valeur]) => ({ date, valeur })), ...(emailPro ? { emailPro } : {}) }));
 
     db.clients = [
       { id: "C1", nom: "Alpha Industries (fictif)", type: "E", emailPro: "rh@alpha.exemple.test", secteur: "C", tests: ["BSPA"], effectifs: [{ date: "2025-01-01", valeur: 420 }, { date: "2026-06-01", valeur: 450 }],
@@ -1325,8 +1405,12 @@
         units: units([["G1", "Siège", null, [["2026-10-01", 20]]], ["G2", "Agences", null, [["2026-10-01", 35]]]]), options: { supCreeCampagnes: false }, theme: "", logo: "", active: true, createdAt: day("2026-11-10") },
       { id: "C4", nom: "Delta Transport (fictif)", type: "E", emailPro: "info@delta.exemple.test", secteur: "H", tests: ["BSPA"], effectifs: [{ date: "2026-01-01", valeur: 35 }],
         units: units([["T1", "Exploitation", null, [["2026-01-01", 25]]], ["T2", "Administration", null, [["2026-01-01", 10]]]]), options: { supCreeCampagnes: false }, theme: "#B45309", logo: "", active: false, createdAt: day("2026-01-15") },
+      /* v1.9.1 : client Mutuelle / Assurance dont les régions/entreprises sont des entreprises, chacune avec son e-mail pro (facultatif). */
+      { id: "C5", nom: "Assurance Omega (fictive)", type: "M", emailPro: "", secteur: "K", tests: ["BSPA"], effectifs: [{ date: "2026-09-01", valeur: 210 }],
+        units: units([["O1", "Sigma BTP (fictive)", 7, [["2026-09-01", 90]], "rh@sigma.exemple.test"], ["O2", "Tau Distribution (fictive)", 7, [["2026-09-01", 70]], "contact@tau.exemple.test"], ["O3", "Upsilon Conseil (fictif)", 7, [["2026-09-01", 50]]]]),
+        options: { supCreeCampagnes: false }, theme: "#0E7490", logo: "", active: true, createdAt: day("2026-09-01") },
     ];
-    db.seq.client = 4;
+    db.seq.client = 5;
 
     const acc = (clientId, nom, email, role, units = [], extra = {}) => {
       db.seq.acc += 1;
@@ -1350,6 +1434,13 @@
     acc("C2", "Fabrice Loukou", "medecin.ouest-est@beta.exemple.test", "VALIDATEUR", ["R5", "R6"]);
     acc("C3", "Ruth Gnaoré", "ruth.gnaore@gamma.exemple.test", "SUP_PRINCIPAL", [], { mustChange: true, lastLogin: null, createdAt: day("2026-11-10") });
     acc("C4", "Joël Kra", "joel.kra@delta.exemple.test", "SUP_PRINCIPAL", [], { lastLogin: day("2026-04-02") });
+    /* Équipe Yodan : un second compte Admin Yodan nominatif (sans tirage aléatoire, pour ne pas décaler le reste du jeu). */
+    db.seq.acc += 1;
+    db.accounts.push({ id: "U" + db.seq.acc, clientId: null, nom: "Paul Ehui", email: "paul.ehui@yodan.exemple.test", role: "ADMIN_YODAN", units: [], active: true, mustChange: false, lastLogin: now - 26 * H, createdAt: day("2026-02-01") });
+    /* Assurance Omega : comptes sans tirage aléatoire (couverture complète : un médecin-conseil et un superviseur secondaire par entreprise). */
+    [["Yves Oulaï", "admin@omega.exemple.test", "ADMIN_MUTUELLE", []], ["Grâce Amon", "direction@omega.exemple.test", "SUP_PRINCIPAL", []],
+      ["Luc Djè", "medecin@omega.exemple.test", "VALIDATEUR", ["O1", "O2", "O3"]], ["Inès Kacou", "superviseur@omega.exemple.test", "SUP_SECONDAIRE", ["O1", "O2", "O3"]]]
+      .forEach(([nom, email, role, us]) => { db.seq.acc += 1; db.accounts.push({ id: "U" + db.seq.acc, clientId: "C5", nom, email, role, units: us, active: true, mustChange: false, lastLogin: now - 30 * H, createdAt: day("2026-09-01") }); });
 
     const plans = [
       { clientId: "C1", nom: "Bilan annuel 2025", start: "2025-10-06", end: "2025-11-14", invited: 70, rate: 0.82, spont: 4, w: [0.08, 0.4, 0.27, 0.2, 0.05], psy: [psy3, psy1] },
@@ -1362,6 +1453,8 @@
       { clientId: "C2", nom: "Adhérents région Ouest", start: "2026-12-07", end: "2027-01-15", invited: 18, rate: 0, spont: 0, w: [0, 0, 0, 0, 1, 0], unitIds: ["R5"], psy: [], by: as },
       { clientId: "C3", nom: "Premier bilan", start: "2026-12-01", end: "2026-12-19", invited: 26, rate: 0, spont: 0, w: [0.4, 0.6], psy: [psy2] },
       { clientId: "C4", nom: "Bilan pilote 2026", start: "2026-03-02", end: "2026-03-27", invited: 14, rate: 0.64, spont: 0, w: [0.7, 0.3], psy: [psy3] },
+      /* Ajoutée en dernier pour ne pas renuméroter les campagnes existantes (K1…K9). */
+      { clientId: "C5", nom: "Bilan des assurés 2026", start: "2026-11-09", end: "2026-12-18", invited: 40, rate: 0.5, spont: 2, w: [0.45, 0.35, 0.2], psy: [psy1] },
     ];
     const wpick = (w) => { let x = rnd(), i = 0; for (; i < w.length - 1; i++) { if ((x -= w[i]) < 0) { break; } } return i; };
     const phone = () => `07 00 ${pad(Math.floor(rnd() * 100))} ${pad(Math.floor(rnd() * 100))} ${pad(Math.floor(rnd() * 100))}`;
@@ -1371,6 +1464,8 @@
       const dom = client.emailPro ? domainOf(client.emailPro) : "mail.exemple.test";
       return { prenom, nom, genreHint: f ? "Femme" : "Homme", email: `${slug(prenom)}.${slug(nom)}${Math.floor(rnd() * 900 + 100)}@${dom}` };
     };
+    /* v1.9 : une région/entreprise avec son propre e-mail pro ⇒ l'adresse fictive prend son domaine (dérivé, jamais tiré à part). */
+    const withUnitDomain = (client, unitId, email) => { const dom = unitDomain(client, client.units.find((u) => u.id === unitId)); return dom ? email.replace(/@.*$/, "@" + dom) : email; };
     const answersFor = (L) => {
       const n = () => (rnd() - 0.5) * 2.2;
       const cl = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
@@ -1399,6 +1494,7 @@
         /* Direction / région que la personne choisira au questionnaire (pas portée par la liste depuis la v1.8). */
         const inv = { id: "I" + db.seq.inv, pseudo: newPseudo(db, rnd), campaignId: k.id, nom: pr.nom, prenom: pr.prenom, email: pr.email, tel: phone(), reminders: [] };
         const chosenUnit = client.units[wpick(p.w)].id;
+        inv.email = withUnitDomain(client, chosenUnit, inv.email);
         db.invitees.push(inv);
         people.push({ inv, pr, chosenUnit, responds: to > from && rnd() < p.rate });
       }
@@ -1413,6 +1509,7 @@
         const poidsTaille = (() => { const t = Math.round(between(152, 190)); const bmi = between(18, 35) + (rnd() < 0.05 ? 6 : 0); return { taille: t, poids: Math.round(bmi * (t / 100) ** 2) }; })();
         const ante = []; if (rnd() < 0.12) { ante.push("Maladie chronique"); } if (rnd() < 0.05) { ante.push("Trouble psychique"); } if (rnd() < 0.03) { ante.push(pick(["Handicap physique", "Handicap psychique"])); }
         const unitId = inv ? chosenUnit : client.units[wpick(p.w)].id;
+        if (!inv) { pr.email = withUnitDomain(client, unitId, pr.email); }
         db.seq.resp += 1;
         const r = {
           id: "R" + db.seq.resp, pseudo: inv ? inv.pseudo : newPseudo(db, rnd), campaignId: k.id, clientId: client.id, inviteeId: inv ? inv.id : null,
@@ -1531,6 +1628,7 @@
     canChangeCampaignEnd, campaignEndAction, minCampaignEnd, changeCampaignEnd, validationQueue, addLog, historyFor,
     decide, revoke, closeCare, remind, coverage, accountErrors, saveAccount, setAccountActive, resendPassword, setDelay,
     saveAvis, validateAvis, avisErrors, psyRows, psychologueErrors, createPsychologue, psychologueStats, setCampaignPsychologues,
+    unitDomain, campaignDomains, unitsForEmail, holderOf, inviteesWithHolder, createYodanAdmin, setYodanAdminActive, yodanAdminErrors,
     clientErrors, checkUnitRows, unitRowsFromText, parseUnitList, listTemplate, checkInviteeRows, inviteeRowsFromText, DIM_SEUILS, DIM_ECHELLE, DIM_ZONE_LIB, DIM_LECTURE, dimZone, dimBands, checkParticipantAccess, profileErrors, submitResponse, parseInviteeList, createCampaign, campaignLink, newPseudo,
     allowedUnits, dashboard, dashboardCsv, toCsv, participantRows, careRows, generate,
     NOW0: Date.UTC(2026, 10, 24, 9, 0),

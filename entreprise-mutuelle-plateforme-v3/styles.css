@@ -304,8 +304,9 @@ table.rt { width: 100%; border-collapse: collapse; font-size: .87rem; background
 .compact table.rt, .compact .rt tbody, .compact .rt tr, .compact .rt td { display: block; width: 100%; }
 .compact .rt thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .compact .rt tr { border: 1px solid var(--border); border-radius: 8px; margin-bottom: .6rem; padding: .3rem .2rem; background: #fff; }
-.compact .rt td { border: 0; padding: .2rem .6rem; display: grid; grid-template-columns: 40% 60%; gap: .4rem; text-align: left !important; }
-.compact .rt td::before { content: attr(data-label); font-size: .72rem; color: var(--y-muted); text-transform: uppercase; letter-spacing: .04em; }
+.compact .rt td { border: 0; padding: .2rem .6rem; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: .4rem; text-align: left !important; }
+.compact .rt td::before { content: attr(data-label); font-size: .72rem; color: var(--y-muted); text-transform: uppercase; letter-spacing: .04em; overflow-wrap: break-word; }
+.compact .rt td input { max-width: 100%; min-width: 0; box-sizing: border-box; }
 .compact .rt td[data-label=""]::before { display: none; }
 .compact .rt td[data-label=""] { grid-template-columns: 1fr; }
 .compact .rt .empty td { grid-template-columns: 1fr; text-align: center !important; }
@@ -373,3 +374,9 @@ table.rt { width: 100%; border-collapse: collapse; font-size: .87rem; background
 .dims .dim:first-child { border-top: 0; padding-top: .2rem; }
 .dims-note { margin: 0; padding-top: .6rem; border-top: 1px solid var(--border); }
 .list-box .list-tools { margin-top: .6rem; }
+
+/* v1.9 (14/12/2026) : titulaire du compte proposé comme premier participant (repris de l'application). */
+.holder-box { border: 1px solid #c9d3de; border-radius: 4px; padding: .8rem 1rem; margin: 0 0 .9rem; }
+.holder-box legend { padding: 0 .3rem; color: var(--y-title, #002C4C); }
+.holder-box .check { display: inline-flex; gap: .4rem; align-items: center; }
+.holder-box .hint { font-size: .78rem; color: var(--y-muted, #576671); }

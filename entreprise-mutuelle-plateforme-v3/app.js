@@ -23,7 +23,8 @@
   const unitName = (clientId, unitId) => E.unitOf(S.db, clientId, unitId)?.nom || "—";
   const zoneBadge = (z, txt) => `<span class="badge ${z}">${esc(txt || E.ZONE[z].libelle)}</span>`;
   const opt = (v, label, sel) => `<option value="${esc(v)}"${String(sel ?? "") === String(v) ? " selected" : ""}>${esc(label)}</option>`;
-  const td = (label, content, cls = "") => `<td data-label="${esc(label)}"${cls ? ` class="${cls}"` : ""}>${content}</td>`;
+  /* Étiquette mobile : coupure possible après « / » (ex. « Région/​entreprise »), via une espace sans chasse. */
+  const td = (label, content, cls = "") => `<td data-label="${esc(String(label).replace(/\//g, "/\u200B"))}"${cls ? ` class="${cls}"` : ""}>${content}</td>`;
   const plural = (n, w, many = "") => `${n} ${n > 1 ? many || `${w}s` : w}`;
   const itwBadge = (st) => `<span class="badge ${st === "VALIDE" ? "VERT" : st === "BROUILLON" ? "info" : "ORANGE"}">${E.INTERVIEW[st]}</span>`;
   const statusBadge = (st) => `<span class="badge ${st === "EN_COURS" ? "VERT" : st === "A_VENIR" ? "info" : "off"}">${E.CAMPAIGN_STATUS[st]}</span>`;
@@ -61,12 +62,12 @@
   /* ---------- Navigation ---------- */
   const HOME = { ADMIN_YODAN: "clients", PSYCHOLOGUE: "interviews", SUP_PRINCIPAL: "dashboard", SUP_SECONDAIRE: "dashboard", ADMIN_MUTUELLE: "accounts", ASSISTANTE_SOCIALE: "campaigns", VALIDATEUR: "validation" };
   const NAV = {
-    ADMIN_YODAN: [["clients", "Clients"], ["psychologues", "Psychologues"], ["interviews", "Entretiens"], ["validation", "Validation"], ["care", "À prendre en charge"], ["history", "Historique"]],
+    ADMIN_YODAN: [["clients", "Clients"], ["psychologues", "Psychologues"], ["interviews", "Entretiens"], ["validation", "Validation"], ["care", "À prendre en charge"], ["history", "Historique"], ["team", "Équipe Yodan"]],
     PSYCHOLOGUE: [["interviews", "Mes entretiens"]],
     SUP_PRINCIPAL: [["dashboard", "Tableau de bord"]],
     SUP_SECONDAIRE: [["dashboard", "Tableau de bord"], ["validation", "Décisions"]],
     VALIDATEUR: [["validation", "Décisions"], ["campaigns", "Campagnes"]],
-    ADMIN_MUTUELLE: [["accounts", "Comptes"], ["delais", "Délais par région"], ["history", "Historique interne"]],
+    ADMIN_MUTUELLE: [["accounts", "Comptes"], ["delais", "Délais par région/entreprise"], ["history", "Historique interne"]],
     ASSISTANTE_SOCIALE: [["campaigns", "Campagnes"]],
   };
   const NAV_PARENT = { clientForm: "clients", campaigns: "clients", campaignForm: "clients", campaign: "clients", interview: "interviews" };
@@ -158,6 +159,7 @@
       case "psychologues": return viewPsychologues();
       case "interviews": return viewInterviews();
       case "interview": return viewInterview();
+      case "team": return viewTeam();
       default: return "";
     }
   }
@@ -228,8 +230,8 @@
       } else {
         body = `${steps}<h1>Bienvenue</h1><p>Ce questionnaire confidentiel évalue votre santé psychologique au travail. Il prend environ 10 minutes. Vos réponses individuelles ne sont jamais transmises à votre hiérarchie.</p>${err}
         <form data-form="part-email" novalidate class="card">
-          <label class="field"><span>Votre e-mail${c.emailPro ? " professionnel" : ""} <span class="req">*</span></span><input type="email" name="email" value="${esc(P.email || "")}" autocomplete="email" required>
-          <span class="hint">${c.emailPro ? `Adresse en @${esc(E.domainOf(c.emailPro))}. ` : ""}Nous vous envoyons un code pour confirmer qu'elle est à vous.</span></label>
+          <label class="field"><span>Votre e-mail${E.campaignDomains(S.db, k).length ? " professionnel" : ""} <span class="req">*</span></span><input type="email" name="email" value="${esc(P.email || "")}" autocomplete="email" required>
+          <span class="hint">${E.campaignDomains(S.db, k).length ? `Adresse en ${esc(E.campaignDomains(S.db, k).map((d) => "@" + d).join(" ou "))}. ` : ""}Nous vous envoyons un code pour confirmer qu'elle est à vous.</span></label>
           <div class="form-actions"><button class="btn" type="submit">Recevoir un code</button></div>
         </form>`;
       }
@@ -340,10 +342,13 @@
     const sel = (name, label, values, cur) => `<label class="field"><span>${label} <span class="req">*</span></span><select name="${name}" required><option value="">Choisir…</option>${values.map((v) => opt(v, v, cur)).join("")}</select></label>`;
     const W = E.UNIT_WORD[c.type];
     const v = E.imc(p.poids, p.taille);
-    /* Campagne ciblée (v1.6) : seules ses directions / régions sont proposées ; une seule ⇒ imposée, en lecture seule. */
-    const target = E.campaignUnitIds(S.db, k).map((id) => c.units.find((u) => u.id === id));
+    /* Campagne ciblée (v1.6) : seules ses directions / régions sont proposées ; une seule ⇒ imposée, en lecture seule.
+       v1.9 : seules les régions/entreprises qui acceptent le domaine de l'e-mail sont proposées (e-mail pro par région/entreprise). */
+    const all = E.campaignUnitIds(S.db, k), allowed = E.unitsForEmail(S.db, k, email);
+    const target = allowed.map((id) => c.units.find((u) => u.id === id));
+    const byMail = allowed.length < all.length;
     const unitField = target.length === 1
-      ? `<label class="field"><span>${W.One}</span><input type="text" value="${esc(target[0].nom)}" readonly><input type="hidden" name="unitId" value="${esc(target[0].id)}"><span class="hint">Campagne réservée à cette ${W.one}.</span></label>`
+      ? `<label class="field"><span>${W.One}</span><input type="text" value="${esc(target[0].nom)}" readonly><input type="hidden" name="unitId" value="${esc(target[0].id)}"><span class="hint">${byMail ? `Déduite de votre adresse (@${esc(E.domainOf(email))}).` : `Campagne réservée à cette ${W.one}.`}</span></label>`
       : `<label class="field"><span>${W.One} <span class="req">*</span></span><select name="unitId"><option value="">Choisir…</option>${target.map((u) => opt(u.id, u.nom, p.unitId)).join("")}</select>${k.unitIds && k.unitIds.length ? `<span class="hint">${W.Many} concernées par cette campagne.</span>` : ""}</label>`;
     return `<form data-form="part-profile" novalidate class="card"><div class="form-grid">
       <label class="field"><span>Nom <span class="req">*</span></span><input type="text" name="nom" value="${esc(p.nom)}" autocomplete="family-name"></label>
@@ -373,7 +378,7 @@
     <div class="filters card">
       <label class="field"><span>Nom</span><input type="text" data-filter="cl.nom" value="${esc(f.nom || "")}"></label>
       <label class="field"><span>Secteur d'activité</span><select data-filter="cl.secteur"><option value="">Tous</option>${E.SECTEURS.map(([k, l]) => opt(k, `${k} — ${l}`, f.secteur)).join("")}</select></label>
-      <label class="field"><span>Type</span><select data-filter="cl.type"><option value="">Tous</option>${opt("E", "Entreprise", f.type)}${opt("M", "Mutuelle", f.type)}</select></label>
+      <label class="field"><span>Type</span><select data-filter="cl.type"><option value="">Tous</option>${opt("E", "Entreprise", f.type)}${opt("M", "Mutuelle / Assurance", f.type)}</select></label>
       <label class="field"><span>Statut</span><select data-filter="cl.statut"><option value="">Tous</option>${opt("on", "Actif", f.statut)}${opt("off", "Désactivé", f.statut)}</select></label>
     </div>
     <p class="count">${plural(rows.length, "client")}</p>
@@ -381,8 +386,8 @@
     ${rows.length ? rows.map((c) => {
       const eff = c.effectifs[c.effectifs.length - 1];
       return `<tr class="${c.active ? "" : "row-off"}">
-        ${td("Client", `<strong>${esc(c.nom)}</strong><br><span class="small muted">${c.emailPro ? "@" + esc(E.domainOf(c.emailPro)) : "Sans e-mail pro (campagnes ouvertes)"}</span>`)}
-        ${td("Type", c.type === "E" ? "Entreprise" : "Mutuelle")}
+        ${td("Client", `<strong>${esc(c.nom)}</strong><br><span class="small muted">${c.emailPro ? "@" + esc(E.domainOf(c.emailPro)) : "Sans e-mail pro (campagnes ouvertes)"}${c.units.some((u) => u.emailPro) ? ` · ${plural(c.units.filter((u) => u.emailPro).length, "e-mail pro par région/entreprise", "e-mails pro par région/entreprise")}` : ""}</span>`)}
+        ${td("Type", c.type === "E" ? "Entreprise" : "Mutuelle / Assurance")}
         ${td("Secteur", `<span title="${esc(E.SECTEURS.find(([k]) => k === c.secteur)[1])}">${c.secteur} — ${esc(E.SECTEURS.find(([k]) => k === c.secteur)[1].slice(0, 28))}…</span>`)}
         ${td("Effectif", `${eff.valeur}<br><span class="small muted">au ${E.fmtDate(E.day(eff.date))}</span>${E.effectifGap(c, S.now).ok ? "" : `<br><span class="badge ORANGE plain" title="La somme des ${E.UNIT_WORD[c.type].many} ne correspond pas à l'effectif global">≠ ${E.UNIT_WORD[c.type].many}</span>`}`, "num")}
         ${td("Campagnes", S.db.campaigns.filter((k) => k.clientId === c.id).length, "num")}
@@ -397,7 +402,8 @@
     if (!id) { return { type: "E", tests: ["BSPA"], effectifDate: E.isoDate(S.now), unitRows: [emptyRow("units")], theme: "#296DA8", logo: "", options: { supCreeCampagnes: false }, unitEffectifs: {}, errors: [] }; }
     const c = client(id), eff = c.effectifs[c.effectifs.length - 1];
     const unitEffectifs = Object.fromEntries(c.units.map((u) => [u.id, E.unitEffectifAt(u, S.now) ?? ""]));
-    return { id, nom: c.nom, type: c.type, emailPro: c.emailPro, secteur: c.secteur, effectif: eff.valeur, effectifDate: E.isoDate(S.now), tests: c.tests.slice(), unitRows: [emptyRow("units")], theme: c.theme || "#296DA8", logo: c.logo, options: { ...(c.options || {}) }, unitEffectifs, errors: [] };
+    const unitEmails = Object.fromEntries(c.units.map((u) => [u.id, u.emailPro || ""]));
+    return { id, nom: c.nom, type: c.type, emailPro: c.emailPro, secteur: c.secteur, effectif: eff.valeur, effectifDate: E.isoDate(S.now), tests: c.tests.slice(), unitRows: [emptyRow("units")], theme: c.theme || "#296DA8", logo: c.logo, options: { ...(c.options || {}) }, unitEffectifs, unitEmails, errors: [] };
   }
   function viewClientForm() {
     const d = S.ui.cf, c = d.id ? client(d.id) : null;
@@ -422,17 +428,13 @@
         <label class="field"><span>À la date du <span class="req">*</span></span><input type="date" name="effectifDate" value="${esc(d.effectifDate)}"></label>
         ${c ? `<div class="full small"><strong>Historique :</strong> ${c.effectifs.map((e) => `${e.valeur} au ${E.fmtDate(E.day(e.date))}`).join(" · ")}. <span class="muted">Une nouvelle valeur ajoute une ligne ; chaque campagne garde l'effectif de sa date de lancement.</span></div>` : ""}
       </div>
-      <h4 style="margin:1rem 0 .3rem">Effectif par ${W.one}</h4>
+      <h4 style="margin:1rem 0 .3rem">Effectif par ${W.one}${d.type === "M" ? " et e-mail professionnel" : ""}</h4>
       ${c ? `<p class="small muted" style="margin-top:0">Saisi à la main, à la même date que l'effectif global. Sert au taux de participation quand on filtre une ${W.one} ou pour une campagne ciblée.</p>
-        <div class="table-wrap"><table class="rt"><thead><tr><th>${W.One}</th><th class="num">Effectif</th><th>Historique</th></tr></thead><tbody>
-        ${c.units.map((u) => `<tr>${td(W.One, esc(u.nom))}${td("Effectif", `<input type="number" min="0" name="ueff-${u.id}" value="${esc(d.unitEffectifs[u.id] ?? "")}" aria-label="Effectif ${esc(u.nom)}" data-eff-live style="width:100px;padding:.3rem;border:1px solid #b8c3d0;border-radius:4px">`, "num")}${td("Historique", `<span class="small muted">${(u.effectifs || []).map((e) => `${e.valeur} au ${E.fmtDate(E.day(e.date))}`).join(" · ") || "aucun"}</span>`)}</tr>`).join("")}
+        <div class="table-wrap"><table class="rt"><thead><tr><th>${W.One}</th><th class="num">Effectif</th>${c.type === "M" ? "<th>E-mail professionnel (facultatif)</th>" : ""}<th>Historique</th></tr></thead><tbody>
+        ${c.units.map((u) => `<tr>${td(W.One, esc(u.nom))}${td("Effectif", `<input type="number" min="0" name="ueff-${u.id}" value="${esc(d.unitEffectifs[u.id] ?? "")}" aria-label="Effectif ${esc(u.nom)}" data-eff-live style="width:100px;padding:.3rem;border:1px solid #b8c3d0;border-radius:4px">`, "num")}${c.type === "M" ? td("E-mail professionnel", `<input type="email" name="umail-${u.id}" value="${esc((d.unitEmails || {})[u.id] ?? "")}" placeholder="${d.emailPro ? `vide = @${esc(E.domainOf(d.emailPro))}` : "vide = ouverte à tous"}" aria-label="E-mail professionnel ${esc(u.nom)}" style="width:100%;min-width:0;box-sizing:border-box;padding:.3rem;border:1px solid #b8c3d0;border-radius:4px">`) : ""}${td("Historique", `<span class="small muted">${(u.effectifs || []).map((e) => `${e.valeur} au ${E.fmtDate(E.day(e.date))}`).join(" · ") || "aucun"}</span>`)}</tr>`).join("")}
         </tbody></table></div><div id="eff-gap">${effectifGapBanner(d, c)}</div>`
       : `<p class="small muted" style="margin-top:0">À saisir après la création, une fois les ${W.many} enregistrées.</p>`}
       </section>
-
-      <section class="card section-card"><h3>Options</h3><div class="choices">
-        <label><input type="checkbox" name="supCreeCampagnes"${d.options && d.options.supCreeCampagnes ? " checked" : ""}> Le superviseur principal peut créer des campagnes</label></div>
-        <span class="hint">Il crée et cible ses campagnes (liste, dates, ${W.many}) ; l'attribution des psychologues reste réservée à Yodan. Il ne voit jamais la liste nominative des réponses.</span></section>
 
       <section class="card section-card"><h3>Tests proposés</h3><div class="choices">
         <label><input type="checkbox" name="tests" value="BSPA"${d.tests.includes("BSPA") ? " checked" : ""}> BSPA</label>
@@ -443,8 +445,13 @@
         <p class="small muted" style="margin:0 0 .4rem">${c ? `Ajouter des ${W.many}` : `${W.Many} <span class="req">*</span>`} : une ligne par ${W.one}, avec son effectif (facultatif, daté comme l'effectif global).</p>
         ${listBox({ kind: "units", rows: d.unitRows, cols: CRUD_COLS.units(d.type), msg: d.unitsMsg, caption: c ? `${W.Many} à ajouter` : W.Many,
           saveLabel: c ? `Enregistrer les ${W.many}` : "Enregistrer la liste",
-          hint: c ? `Les ${W.many} enregistrées s'ajoutent aussitôt au client (avec leur effectif). Une ${W.one} déjà utilisée ne se supprime pas.` : `Liste retenue pour la création du client (au moins une ${W.one}).` })}
+          hint: c ? `Les ${W.many} enregistrées s'ajoutent aussitôt au client (avec leur effectif${d.type === "M" ? " et leur e-mail pro" : ""}). Une ${W.one} déjà utilisée ne se supprime pas.` : `Liste retenue pour la création du client (au moins une ${W.one}).` })}
+        ${d.type === "M" ? `<p class="small muted" style="margin:.5rem 0 0">E-mail professionnel (facultatif, comme celui du client) : son nom de domaine limite l'accès des personnes de cette ${W.one}. Vide = domaine du client${d.emailPro ? ` (@${esc(E.domainOf(d.emailPro))})` : ", ou ouverte à tous"}.</p>` : ""}
       </section>
+
+      ${c ? `<section class="card section-card"><h3>Options</h3><div class="choices">
+        <label><input type="checkbox" name="supCreeCampagnes"${d.options && d.options.supCreeCampagnes ? " checked" : ""}> Le superviseur principal peut créer des campagnes</label></div>
+        <span class="hint">Il crée et cible ses campagnes (liste, dates, ${W.many}) ; l'attribution des psychologues reste réservée à Yodan. Il ne voit jamais la liste nominative des réponses. Changement tracé dans l'historique.</span></section>` : ""}
 
       ${c ? "" : `<section class="card section-card"><h3>Compte principal · ${d.type === "E" ? "Superviseur principal" : "Administrateur de la mutuelle"}</h3><div class="form-grid">
         <label class="field"><span>Nom <span class="req">*</span></span><input type="text" name="compteNom" value="${esc(d.compteNom || "")}"></label>
@@ -465,10 +472,11 @@
   }
   /** Colonnes des tableaux de saisie (v1.8). Directions / régions : nom + effectif. Participants : sans direction (choisie au questionnaire). */
   const CRUD_COLS = {
-    units: (type) => [{ key: "nom", label: E.UNIT_WORD[type].One }, { key: "effectif", label: "Effectif", type: "number" }],
+    /* v1.9 : Mutuelle / Assurance ⇒ e-mail pro facultatif par région/entreprise (comme celui du client). */
+    units: (type) => [{ key: "nom", label: E.UNIT_WORD[type].One }, { key: "effectif", label: "Effectif", type: "number" }, ...(type === "M" ? [{ key: "emailPro", label: "E-mail professionnel (facultatif)", type: "email" }] : [])],
     invitees: () => [{ key: "nom", label: "Nom" }, { key: "prenom", label: "Prénom" }, { key: "email", label: "E-mail professionnel", type: "email" }, { key: "tel", label: "Téléphone", type: "tel" }],
   };
-  function emptyRow(kind) { return kind === "units" ? { nom: "", effectif: "" } : { nom: "", prenom: "", email: "", tel: "" }; }
+  function emptyRow(kind) { return kind === "units" ? { nom: "", effectif: "", emailPro: "" } : { nom: "", prenom: "", email: "", tel: "" }; }
   /** Relit les champs du tableau `kind` (noms « kind-i-clé ») dans les lignes du brouillon. */
   function readCrud(form, kind, rows) {
     const fd = new FormData(form);
@@ -504,7 +512,7 @@
     const vals = c.units.map((u) => ({ nom: u.nom, v: d.unitEffectifs[u.id] === "" || d.unitEffectifs[u.id] == null ? null : Number(d.unitEffectifs[u.id]) }));
     const missing = vals.filter((x) => x.v == null).map((x) => x.nom), somme = vals.reduce((s2, x) => s2 + (x.v || 0), 0), global = Number(d.effectif) || 0;
     if (!missing.length && somme === global) { return `<p class="small" style="margin:.5rem 0 0"><span class="badge VERT plain">OK</span> La somme des ${W.many} (${somme}) correspond à l'effectif global.</p>`; }
-    return `<div class="banner warn" style="margin-top:.6rem">Avertissement : ${missing.length ? `${plural(missing.length, W.one)} sans effectif (${esc(missing.join(", "))}). ` : ""}${somme !== global ? `Somme des ${W.many} : <strong>${somme}</strong>, effectif global : <strong>${global}</strong> (écart ${somme - global > 0 ? "+" : ""}${somme - global}). ` : ""}L'enregistrement reste possible.</div>`;
+    return `<div class="banner warn" style="margin-top:.6rem">Avertissement : ${missing.length ? `${plural(missing.length, W.one, W.many)} sans effectif (${esc(missing.join(", "))}). ` : ""}${somme !== global ? `Somme des ${W.many} : <strong>${somme}</strong>, effectif global : <strong>${global}</strong> (écart ${somme - global > 0 ? "+" : ""}${somme - global}). ` : ""}L'enregistrement reste possible.</div>`;
   }
   /**
    * Jauge d'une dimension (v1.8, 10/12/2026) : la jauge seule, sans chiffre ni pourcentage à côté. Bandes rouge / orange / vert aux seuils
@@ -554,7 +562,8 @@
     d.options = { ...(d.options || {}), supCreeCampagnes: !!fd.get("supCreeCampagnes") };
     d.unitEffectifs = d.unitEffectifs || {};
     d.unitRows = readCrud(form, "units", d.unitRows);
-    for (const [k, v] of fd.entries()) { if (k.startsWith("ueff-")) { d.unitEffectifs[k.slice(5)] = String(v).trim(); } }
+    d.unitEmails = d.unitEmails || {};
+    for (const [k, v] of fd.entries()) { if (k.startsWith("ueff-")) { d.unitEffectifs[k.slice(5)] = String(v).trim(); } if (k.startsWith("umail-")) { d.unitEmails[k.slice(6)] = String(v).trim(); } }
   }
 
   /* ================= Comptes ================= */
@@ -564,12 +573,12 @@
     const cov = c.type === "M" ? E.coverage(S.db, clientId) : null;
     const holes = cov ? cov.filter((x) => x.validateurs.length !== 1 || x.secondaires.length !== 1) : [];
     return `${a.role === "ADMIN_YODAN" ? `<div class="crumbs"><button type="button" data-act="nav" data-screen="clients">Clients</button> › ${esc(c.nom)}</div>` : ""}
-    <div class="page-head"><div><p class="eyebrow">${esc(c.nom)} · ${c.type === "E" ? "Entreprise" : "Mutuelle"}</p><h1>Comptes</h1></div><button class="btn" type="button" data-act="account-new" data-client="${c.id}">+ Créer un compte</button></div>
+    <div class="page-head"><div><p class="eyebrow">${esc(c.nom)} · ${c.type === "E" ? "Entreprise" : "Mutuelle / Assurance"}</p><h1>Comptes</h1></div><button class="btn" type="button" data-act="account-new" data-client="${c.id}">+ Créer un compte</button></div>
     ${a.role === "ADMIN_YODAN" ? `<div class="banner">Vous agissez <strong>pour le compte de ${esc(c.nom)}</strong>, à sa demande. Chaque action est inscrite dans l'historique avec la mention « par Yodan pour le compte du client ».</div>` : ""}
     ${!c.active ? '<div class="banner warn">Client désactivé : ses comptes ne peuvent pas se connecter.</div>' : ""}
-    ${cov ? `<section class="card section-card"><h3>Couverture des régions</h3>${holes.length ? `<div class="banner warn">${plural(holes.length, "région")} sans médecin-conseil ou superviseur secondaire unique : ses cas orange ne pourront pas être décidés.</div>` : '<p class="small muted" style="margin-top:0">Chaque région a un médecin-conseil (niveau 1) et un superviseur secondaire (niveau 2), tous deux décideurs.</p>'}
-      <div class="table-wrap"><table class="rt"><thead><tr><th>Région</th><th>Médecin-conseil (niveau 1)</th><th>Superviseur secondaire (niveau 2)</th><th class="num">Délai</th></tr></thead><tbody>
-      ${cov.map((x) => `<tr>${td("Région", esc(x.unit.nom))}${td("Médecin-conseil", x.validateurs.length ? esc(x.validateurs.map((v) => v.nom).join(", ")) : '<span class="badge ORANGE">Aucun</span>')}${td("Superviseur secondaire", x.secondaires.length ? esc(x.secondaires.map((v) => v.nom).join(", ")) : '<span class="badge ORANGE">Aucun</span>')}${td("Délai", plural(x.unit.delayDays, "jour"), "num")}</tr>`).join("")}
+    ${cov ? `<section class="card section-card"><h3>Couverture des ${W.many}</h3>${holes.length ? `<div class="banner warn">${plural(holes.length, W.one, W.many)} sans médecin-conseil ou superviseur secondaire unique : ses cas orange ne pourront pas être décidés.</div>` : `<p class="small muted" style="margin-top:0">Chaque ${W.one} a un médecin-conseil (niveau 1) et un superviseur secondaire (niveau 2), tous deux décideurs.</p>`}
+      <div class="table-wrap"><table class="rt"><thead><tr><th>${W.One}</th><th>Médecin-conseil (niveau 1)</th><th>Superviseur secondaire (niveau 2)</th><th class="num">Délai</th></tr></thead><tbody>
+      ${cov.map((x) => `<tr>${td(W.One, esc(x.unit.nom))}${td("Médecin-conseil", x.validateurs.length ? esc(x.validateurs.map((v) => v.nom).join(", ")) : '<span class="badge ORANGE">Aucun</span>')}${td("Superviseur secondaire", x.secondaires.length ? esc(x.secondaires.map((v) => v.nom).join(", ")) : '<span class="badge ORANGE">Aucun</span>')}${td("Délai", plural(x.unit.delayDays, "jour"), "num")}</tr>`).join("")}
       </tbody></table></div></section>` : ""}
     <section class="card section-card"><h3>Liste des comptes</h3><div class="table-wrap"><table class="rt"><thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th>${W.Many}</th><th>Statut</th><th>Dernière connexion</th><th>Actions</th></tr></thead><tbody>
     ${list.map((x) => {
@@ -584,10 +593,10 @@
   }
   function delaysCard(clientId) {
     const c = client(clientId);
-    return `<section class="card section-card"><h3>Délai de prise en charge par région</h3>
+    return `<section class="card section-card"><h3>Délai de prise en charge par région/entreprise</h3>
     <p class="small muted" style="margin-top:0">Période qui démarre à la <strong>validation de l'avis du psychologue</strong> (pas à la fin du test) et pendant laquelle le superviseur secondaire peut revenir sur la décision du médecin-conseil. 7 jours par défaut. Un changement s'applique aux tests terminés ensuite.</p>
-    <div class="table-wrap"><table class="rt"><thead><tr><th>Région</th><th>Délai (jours)</th><th></th></tr></thead><tbody>
-    ${c.units.map((u) => `<tr>${td("Région", esc(u.nom))}${td("Délai (jours)", `<input type="number" min="1" max="60" value="${u.delayDays}" id="delay-${u.id}" aria-label="Délai pour ${esc(u.nom)}" style="width:90px;padding:.3rem;border:1px solid #b8c3d0;border-radius:4px">`)}${td("", `<button class="btn sm" type="button" data-act="delay-save" data-client="${c.id}" data-unit="${u.id}">Enregistrer</button>`)}</tr>`).join("")}
+    <div class="table-wrap"><table class="rt"><thead><tr><th>Région/entreprise</th><th>Délai (jours)</th><th></th></tr></thead><tbody>
+    ${c.units.map((u) => `<tr>${td("Région/entreprise", esc(u.nom))}${td("Délai (jours)", `<input type="number" min="1" max="60" value="${u.delayDays}" id="delay-${u.id}" aria-label="Délai pour ${esc(u.nom)}" style="width:90px;padding:.3rem;border:1px solid #b8c3d0;border-radius:4px">`)}${td("", `<button class="btn sm" type="button" data-act="delay-save" data-client="${c.id}" data-unit="${u.id}">Enregistrer</button>`)}</tr>`).join("")}
     </tbody></table></div></section>`;
   }
   function accountModal(draft, errors = []) {
@@ -664,15 +673,17 @@
     return ppl.map(([n, p], i) => ({ nom: n, prenom: p, email: `${p.toLowerCase()}.${n.toLowerCase().replace("é", "e")}${700 + i}@${dom}`, tel: `07 00 11 22 ${String(30 + i)}` }));
   }
   function viewCampaignForm() {
-    const c = client(S.params.clientId), d = S.ui.kd || (S.ui.kd = { test: c.tests[0], inviteeRows: [emptyRow("invitees")], psychologueIds: [], unitIds: [], errors: [] });
-    const parsed = d.checked ? E.checkInviteeRows(S.db, c.id, d.inviteeRows) : null;
+    const c = client(S.params.clientId), d = S.ui.kd || (S.ui.kd = { test: c.tests[0], inviteeRows: [emptyRow("invitees")], psychologueIds: [], unitIds: [], holder: true, errors: [] });
+    /* Comme l'application : le titulaire du compte client est proposé (case cochée par défaut) comme premier participant. */
+    const holder = E.holderOf(S.db, c.id);
+    const parsed = d.checked ? E.inviteesWithHolder(S.db, c, E.checkInviteeRows(S.db, c.id, d.inviteeRows, d.unitIds), d) : null;
     const W = E.UNIT_WORD[c.type];
     const admin = me().role === "ADMIN_YODAN";
     const psys = S.db.accounts.filter((x) => x.role === "PSYCHOLOGUE" && x.active);
     const psySection = admin
-      ? `<section class="card section-card"><h3>Psychologues chargés des entretiens <span class="req">*</span></h3>
+      ? `<section class="card section-card"><h3>Psychologues chargés des entretiens <span class="small muted">(facultatif)</span></h3>
         <fieldset class="field"><legend>Psychologues actifs</legend><div class="choices">${psys.map((p) => `<label><input type="checkbox" name="psychologueIds" value="${p.id}"${(d.psychologueIds || []).includes(p.id) ? " checked" : ""}> ${esc(p.nom)}${p.mustChange ? ' <span class="small muted">(invitation en attente)</span>' : ""}</label>`).join("")}</div>
-        <span class="hint">Au moins un. Seuls les psychologues actifs sont proposés. Modifiable ensuite depuis la liste des campagnes.</span></fieldset></section>`
+        <span class="hint">Facultatif : vous pourrez les attribuer plus tard depuis la liste des campagnes. Tant qu'aucun psychologue n'est attribué, les entretiens ne peuvent pas commencer.</span></fieldset></section>`
       : '<div class="banner">Les psychologues seront attribués par Yodan. Tant qu\'aucun psychologue n\'est attribué, les entretiens ne peuvent pas commencer.</div>';
     return `${admin ? `<div class="crumbs"><button type="button" data-act="nav" data-screen="clients">Clients</button> › <button type="button" data-act="nav" data-screen="campaigns" data-client="${c.id}">${esc(c.nom)}</button> ›</div>` : '<div class="crumbs"><button type="button" data-act="nav" data-screen="campaigns">← Campagnes</button></div>'}
     <div class="page-head"><div><p class="eyebrow">${esc(c.nom)}</p><h1>Créer une campagne</h1></div></div>
@@ -686,9 +697,12 @@
       </div><p class="small muted">Le statut (à venir, en cours, terminée) découle des dates. Effectif retenu : celui enregistré à la date de début.</p></section>
       <section class="card section-card"><h3>Cible</h3>
         <fieldset class="field"><legend>${W.Many} concernées</legend><div class="choices">${c.units.map((u) => `<label><input type="checkbox" name="unitIds" value="${u.id}"${(d.unitIds || []).includes(u.id) ? " checked" : ""}> ${esc(u.nom)}</label>`).join("")}</div>
-        <span class="hint">Cochez une ou plusieurs ${W.many}. Aucune case cochée = toutes les ${W.many} (campagne générale). Au questionnaire, chaque personne choisit sa ${W.one} parmi celles cochées.</span></fieldset></section>
+        <span class="hint">Cochez une ou plusieurs ${W.many}. Aucune case cochée = toutes les ${W.many} (campagne générale). Au questionnaire, chaque personne choisit sa ${W.one} parmi celles cochées (rattachement d'office si une seule est cochée).</span></fieldset></section>
       <section class="card section-card"><h3>Personnes à évaluer</h3>
         <p class="small muted" style="margin-top:0">Une ligne par personne <span class="req">*</span> : nom, prénom, e-mail professionnel, téléphone (obligatoire, pour l'appel d'entretien). La ${W.one} n'est pas demandée ici : la personne la choisit au questionnaire. Cette liste sert au suivi et aux relances ; elle ne limite pas l'accès.</p>
+        ${holder ? `<fieldset class="holder-box"><legend><strong>Premier participant : titulaire du compte (${esc(E.ROLES[holder.role])})</strong></legend>
+          <label class="check"><input type="checkbox" name="holder" value="1"${d.holder ? " checked" : ""}> Inclure ${esc(holder.email)} dans la campagne</label>
+          <p class="hint" style="margin:.3rem 0 0">Seul son e-mail est nécessaire : il complétera son nom, son téléphone et sa ${W.one} en répondant au questionnaire. Décochez s'il ne participe pas.</p></fieldset>` : ""}
         ${listBox({ kind: "invitees", rows: d.inviteeRows, cols: CRUD_COLS.invitees(), caption: "Personnes à évaluer", client: c.id,
           saveLabel: "Enregistrer la liste",
           hint: "Le modèle contient l'en-tête et deux lignes fictives à remplacer.",
@@ -698,7 +712,7 @@
       <div class="form-actions"><button type="button" class="btn ghost" data-act="nav" data-screen="campaigns" data-client="${c.id}">Annuler</button><button class="btn" type="submit">Créer la campagne</button></div>
     </form>`;
   }
-  function readCampaignForm(form) { const fd = new FormData(form), d = S.ui.kd; ["nom", "test", "start", "end"].forEach((k) => { d[k] = fd.get(k); }); d.psychologueIds = fd.getAll("psychologueIds"); d.unitIds = fd.getAll("unitIds"); d.inviteeRows = readCrud(form, "invitees", d.inviteeRows); }
+  function readCampaignForm(form) { const fd = new FormData(form), d = S.ui.kd; ["nom", "test", "start", "end"].forEach((k) => { d[k] = fd.get(k); }); d.holder = !!fd.get("holder"); d.psychologueIds = fd.getAll("psychologueIds"); d.unitIds = fd.getAll("unitIds"); d.inviteeRows = readCrud(form, "invitees", d.inviteeRows); }
   function psyAssignModal(k, error = "") {
     const psys = S.db.accounts.filter((x) => x.role === "PSYCHOLOGUE" && (x.active || k.psychologueIds.includes(x.id)));
     return `<h2>Psychologues de la campagne</h2><p class="muted" style="margin-top:0">${esc(k.nom)} · ${esc(client(k.clientId).nom)}</p>
@@ -739,7 +753,7 @@
   function viewSupDashboard() {
     const a = me(), c = client(a.clientId);
     return `<div class="page-head"><div><p class="eyebrow">${esc(c.nom)} · ${esc(E.ROLES[a.role])}</p><h1>Tableau de bord</h1></div></div>
-    ${a.role === "SUP_SECONDAIRE" ? `<div class="banner">Vos régions : ${esc(a.units.map((u) => unitName(c.id, u)).join(", "))}.</div>` : ""}
+    ${a.role === "SUP_SECONDAIRE" ? `<div class="banner">Vos régions/entreprises : ${esc(a.units.map((u) => unitName(c.id, u)).join(", "))}.</div>` : ""}
     ${dashboardBlock(a, { ...S.ui.dash, clientId: c.id })}`;
   }
 
@@ -749,7 +763,7 @@
     const d = E.dashboard(S.db, a, f, S.now);
     const g = f.popKey ? E.GROUPS.find((x) => x.key === f.popKey) : null;
     const filters = `<div class="filters card">
-      <label class="field"><span>${W.One}</span><select data-filter="dash.unitId"><option value="">${a.role === "SUP_SECONDAIRE" ? "Toutes mes régions" : "Toutes"}</option>${units.map((u) => opt(u, unitName(c.id, u), f.unitId)).join("")}</select></label>
+      <label class="field"><span>${W.One}</span><select data-filter="dash.unitId"><option value="">${a.role === "SUP_SECONDAIRE" ? "Toutes mes régions/entreprises" : "Toutes"}</option>${units.map((u) => opt(u, unitName(c.id, u), f.unitId)).join("")}</select></label>
       <label class="field"><span>Campagne</span><select data-filter="dash.campaignId"><option value="">Toutes les campagnes</option>${S.db.campaigns.filter((k) => k.clientId === c.id).sort((x, y) => E.day(y.start) - E.day(x.start)).map((k) => opt(k.id, k.nom, f.campaignId)).join("")}</select></label>
       <label class="field"><span>Population</span><select data-filter="dash.popKey"><option value="">Tout le monde</option>${E.GROUPS.map((x) => opt(x.key, x.label, f.popKey)).join("")}</select></label>
       ${g ? `<label class="field"><span>${esc(g.label)}</span><select data-filter="dash.popValue"><option value="">Choisir…</option>${g.values.map((v) => opt(v, v, f.popValue)).join("")}</select></label>` : ""}
@@ -759,7 +773,7 @@
     const p = d.participation, kf = f.campaignId ? camp(f.campaignId) : null;
     const effLabel = f.unitId ? `Effectif de la ${W.one} à la date de la campagne`
       : kf && kf.unitIds && kf.unitIds.length ? `Effectif des ${W.many} ciblées à la date de la campagne`
-      : a.role === "SUP_SECONDAIRE" ? "Effectif de vos régions à la date de la campagne" : "Effectif global à la date de la campagne";
+      : a.role === "SUP_SECONDAIRE" ? "Effectif de vos régions/entreprises à la date de la campagne" : "Effectif global à la date de la campagne";
     const part = `<div class="particip">
       <div class="card"><div class="v">${p.effectif ?? "—"}</div><div class="l">${effLabel}${p.effectif == null ? (f.campaignId ? ` (effectif non saisi pour ${f.unitId ? `cette ${W.one}` : `ces ${W.many}`} à cette date)` : " (choisir une campagne)") : ""}</div></div>
       <div class="card"><div class="v">${p.selectionnes ?? "—"}</div><div class="l">Personnes sélectionnées${p.selectionnes == null ? ` (la liste n'est pas répartie par ${W.one})` : ""}</div></div>
@@ -879,7 +893,7 @@
     const names = (id) => { const x = E.byId(S.db.accounts, id); return x ? `${x.nom} (${E.ROLES[x.role]})` : "—"; };
     const decLabel = (d) => d.role === "ADMIN_YODAN" ? ' <span class="badge yodan plain">validée par YODAN</span>' : "";
     return `<section class="card section-card"><h3>Prise en charge</h3><p style="margin-top:0"><strong>${esc(E.careLabel(S.db, r, S.now))}</strong>${st.since ? ` · depuis le ${E.fmtDate(st.since)}` : ""}${st.closedAt ? ` · close le ${E.fmtDate(st.closedAt)}` : ""}</p>
-          ${c.type === "M" ? `<p class="small muted">Délai de la région : ${plural(r.delayDays, "jour")}, ${E.deadlineOf(S.db, r, S.now) ? `échéance le ${E.fmtDateTime(E.deadlineOf(S.db, r, S.now))}` : "il démarrera à la validation de l'avis du psychologue"}.</p>` : ""}
+          ${c.type === "M" ? `<p class="small muted">Délai de la région/entreprise : ${plural(r.delayDays, "jour")}, ${E.deadlineOf(S.db, r, S.now) ? `échéance le ${E.fmtDateTime(E.deadlineOf(S.db, r, S.now))}` : "il démarrera à la validation de l'avis du psychologue"}.</p>` : ""}
           ${r.decisions.length ? `<ul class="timeline">${r.decisions.filter((d) => d.at <= S.now).map((d) => `<li class="${d.revokedAt != null && d.revokedAt <= S.now ? "revoked" : ""}">${E.fmtDateTime(d.at)} · ${esc(names(d.by))} : prise en charge <strong>${d.value ? "Oui" : "Non"}</strong>${decLabel(d)}${d.revokedAt != null && d.revokedAt <= S.now ? ` — annulée le ${E.fmtDate(d.revokedAt)} par ${esc(names(d.revokedBy))}` : ""}</li>`).join("")}</ul>` : ""}
           ${decisionButtons(a, r, st)}
         </section>`;
@@ -948,15 +962,15 @@
       return `<span class="badge ${st.overdueDays != null ? "ROUGE" : "ORANGE"} plain">Décision ouverte · ${esc(E.waitLabel(S.db, r, S.now))}</span>`;
     };
     return `<div class="page-head"><div><p class="eyebrow">${isAdmin ? "Admin Yodan · cas orange de tous les clients" : `${esc(c.nom)} · ${esc(E.ROLES[a.role])} · ${esc(a.units.map((u) => unitName(c.id, u)).join(", "))}`}</p><h1>${isAdmin ? "Validation" : "Décisions de prise en charge"}</h1></div></div>
-    <p class="muted small" style="margin-top:-.5rem">${isAdmin ? "Vous voyez le rapport et l'avis de chaque dossier. Votre décision est immédiate et définitive, pour une Entreprise comme pour une Mutuelle (mention « validée par YODAN »)." : a.role === "VALIDATEUR" ? "La décision s'ouvre quand l'avis du psychologue est validé ; le délai de la région démarre à ce moment. Votre décision s'applique à la fin du délai ; le superviseur secondaire peut l'annuler d'ici là." : "Vous pouvez annuler une décision du médecin-conseil ou décider à sa place tant que le délai court. Rien n'est possible avant la validation de l'avis."}</p>
+    <p class="muted small" style="margin-top:-.5rem">${isAdmin ? "Vous voyez le rapport et l'avis de chaque dossier. Votre décision est immédiate et définitive, pour une Entreprise comme pour une Mutuelle (mention « validée par YODAN »)." : a.role === "VALIDATEUR" ? "La décision s'ouvre quand l'avis du psychologue est validé ; le délai de la région/entreprise démarre à ce moment. Votre décision s'applique à la fin du délai ; le superviseur secondaire peut l'annuler d'ici là." : "Vous pouvez annuler une décision du médecin-conseil ou décider à sa place tant que le délai court. Rien n'est possible avant la validation de l'avis."}</p>
     <div class="filters card">
       ${isAdmin ? `<label class="field"><span>Client</span><select data-filter="val.clientId"><option value="">Tous</option>${clients.map((x) => opt(x.id, `${x.nom} (${x.type === "E" ? "Entreprise" : "Mutuelle"})`, f.clientId)).join("")}</select></label>` : ""}
       <label class="field"><span>Campagne</span><select data-filter="val.campaignId"><option value="">Toutes</option>${campaigns.map((k) => opt(k.id, (isAdmin && !f.clientId ? client(k.clientId).nom + " · " : "") + k.nom, f.campaignId)).join("")}</select></label>
       <label class="field"><span>État</span><select data-filter="val.etat"><option value="">Tous</option>${opt("INTERVIEW", "Entretien en attente", f.etat)}${opt("PENDING", "Décision ouverte", f.etat)}${isAdmin ? "" : opt("PROVISIONAL", "Décision pendant le délai", f.etat) + opt("YODAN", "Validée par YODAN", f.etat)}</select></label>
     </div>
     <p class="count">${rows.length} cas</p>
-    <div class="table-wrap"><table class="rt"><thead><tr><th>Identifiant</th><th>${isAdmin ? "Client" : "Région"}</th><th>Campagne</th><th class="num">Score global</th><th>Avis du psychologue</th><th>Attente</th><th>Actions · prise en charge ?</th></tr></thead><tbody>
-    ${rows.length ? rows.map((r) => { const st = E.careState(S.db, r, S.now); const see = E.canSeeResponse(S.db, a, r, S.now); return `<tr>${td("Identifiant", `<strong>${esc(r.pseudo)}</strong>`)}${td(isAdmin ? "Client" : "Région", esc(isAdmin ? client(r.clientId).nom : unitName(r.clientId, r.unitId)))}${td("Campagne", esc(camp(r.campaignId).nom))}${td("Score global", `${r.result.scoreGlobal}/10`, "num")}
+    <div class="table-wrap"><table class="rt"><thead><tr><th>Identifiant</th><th>${isAdmin ? "Client" : "Région/entreprise"}</th><th>Campagne</th><th class="num">Score global</th><th>Avis du psychologue</th><th>Attente</th><th>Actions · prise en charge ?</th></tr></thead><tbody>
+    ${rows.length ? rows.map((r) => { const st = E.careState(S.db, r, S.now); const see = E.canSeeResponse(S.db, a, r, S.now); return `<tr>${td("Identifiant", `<strong>${esc(r.pseudo)}</strong>`)}${td(isAdmin ? "Client" : "Région/entreprise", esc(isAdmin ? client(r.clientId).nom : unitName(r.clientId, r.unitId)))}${td("Campagne", esc(camp(r.campaignId).nom))}${td("Score global", `${r.result.scoreGlobal}/10`, "num")}
       ${td("Avis du psychologue", avisCell(r, st))}${td("Attente", waitCell(r, st))}
       ${td("Actions", `<div class="actions">${see ? `<button class="btn sm ghost" type="button" data-act="detail" data-id="${r.id}" data-from="validation">${isAdmin ? "Rapport, avis et détail" : "Voir le détail et l'avis"}</button>` : ""}</div><div style="margin-top:.3rem">${decisionButtons(a, r, st, true)}</div>`)}</tr>`; }).join("")
       : '<tr class="empty"><td colspan="7">Aucun cas orange à traiter.</td></tr>'}
@@ -1003,6 +1017,26 @@
       ${td("Dernière connexion", p.lastLogin ? E.fmtDateTime(p.lastLogin) : '<span class="muted">Jamais</span>')}
       ${td("Actions", `<div class="actions">${p.active && p.mustChange ? `<button class="btn sm ghost" type="button" data-act="account-pwd" data-id="${p.id}">Renvoyer l'invitation</button>` : ""}<button class="btn sm ${p.active ? "danger" : "ghost"}" type="button" data-act="psy-toggle" data-id="${p.id}">${p.active ? "Désactiver" : "Réactiver"}</button></div>`)}</tr>`; }).join("")}
     </tbody></table></div>`;
+  }
+  /* ================= Équipe Yodan (comme l'application) ================= */
+  function viewTeam() {
+    const list = S.db.accounts.filter((x) => x.role === "ADMIN_YODAN"), self = me();
+    return `<div class="page-head"><div><p class="eyebrow">Admin Yodan</p><h1>Équipe Yodan</h1></div><button class="btn" type="button" data-act="team-new">+ Créer un compte Admin Yodan</button></div>
+    <p class="muted small" style="margin-top:-.5rem">Chaque membre de l'équipe a son propre compte, ce qui permet au journal de savoir qui a fait quoi. Un Admin Yodan a accès à tous les clients : ne créez un compte que pour une personne qui en a besoin, et désactivez-le dès qu'elle quitte l'équipe. Il reste toujours au moins un compte actif.</p>
+    <div class="table-wrap"><table class="rt"><thead><tr><th>Nom</th><th>E-mail</th><th>Statut</th><th>Dernière connexion</th><th>Actions</th></tr></thead><tbody>
+    ${list.map((x) => `<tr class="${x.active ? "" : "row-off"}">${td("Nom", `<strong>${esc(x.nom)}</strong>${x.id === self.id ? ' <span class="muted small">(vous)</span>' : ""}`)}${td("E-mail", esc(x.email))}
+      ${td("Statut", !x.active ? '<span class="badge off">Désactivé</span>' : x.mustChange ? '<span class="badge info">Mot de passe temporaire envoyé</span>' : '<span class="badge VERT">Actif</span>')}
+      ${td("Dernière connexion", x.lastLogin ? E.fmtDateTime(x.lastLogin) : '<span class="muted">Jamais</span>')}
+      ${td("Actions", x.id === self.id ? '<span class="muted small">—</span>' : `<div class="actions">${x.active ? `<button class="btn sm ghost" type="button" data-act="account-pwd" data-id="${x.id}">Renvoyer le mot de passe</button>` : ""}<button class="btn sm ${x.active ? "danger" : "ghost"}" type="button" data-act="team-toggle" data-id="${x.id}">${x.active ? "Désactiver" : "Réactiver"}</button></div>`)}</tr>`).join("")}
+    </tbody></table></div>`;
+  }
+  function teamModal(d, errors = []) {
+    return `<h2>Créer un compte Admin Yodan</h2>${errors.length ? `<div class="banner err" role="alert"><ul>${errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+    <form data-form="team" novalidate><div class="form-grid">
+      <label class="field"><span>Nom <span class="req">*</span></span><input type="text" name="nom" value="${esc(d.nom || "")}" autocomplete="off"></label>
+      <label class="field"><span>E-mail <span class="req">*</span></span><input type="email" name="email" value="${esc(d.email || "")}" autocomplete="off"></label></div>
+    <p class="small muted">Le compte a accès à tous les clients. Un mot de passe temporaire est envoyé par e-mail ; il devra être changé à la première connexion. Un code de vérification est demandé à chaque connexion.</p>
+    <div class="form-actions"><button type="button" class="btn ghost" data-act="modal-close">Annuler</button><button class="btn" type="submit">Créer le compte</button></div></form>`;
   }
   function psyModal(d, errors = []) {
     return `<h2>Créer un compte psychologue</h2>${errors.length ? `<div class="banner err" role="alert"><ul>${errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
@@ -1201,6 +1235,8 @@
     "share-print"() { printReport(S.share.report); },
     "share-close"() { const b = S.share.back; S.share = null; S.mode = b.mode; S.accountId = b.accountId; render(); },
     "psy-new"() { S.ui.pd = {}; openModal(psyModal(S.ui.pd)); },
+    "team-new"() { S.ui.td = {}; openModal(teamModal(S.ui.td)); },
+    "team-toggle"(el) { attempt(() => { const x = E.byId(S.db.accounts, el.dataset.id); E.setYodanAdminActive(S.db, me(), x.id, !x.active, S.now); toast(x.active ? "Compte réactivé." : "Compte désactivé : sessions fermées, ses actions restent dans le journal."); render(); }); },
     "psy-toggle"(el) { attempt(() => { const x = E.byId(S.db.accounts, el.dataset.id); E.setAccountActive(S.db, me(), x.id, !x.active, S.now); toast(x.active ? "Compte réactivé." : "Compte désactivé : sessions fermées, rapports et avis conservés."); }); render(); },
     "psy-assign"(el) { openModal(psyAssignModal(camp(el.dataset.id))); },
     "avis-validate-ok"() {
@@ -1249,16 +1285,16 @@
       readClientForm($('[data-form="client"]'));
       const d = S.ui.cf, existing = d.id ? client(d.id) : null, type = existing ? existing.type : d.type, W = E.UNIT_WORD[type];
       const p = E.checkUnitRows(d.unitRows, type, existing ? existing.units.map((u) => u.nom) : []);
-      const badge = (u) => `<span class="badge plain info">${esc(u.nom)}${u.effectif != null ? ` · ${u.effectif}` : ""}</span>`;
+      const badge = (u) => `<span class="badge plain info">${esc(u.nom)}${u.effectif != null ? ` · ${u.effectif}` : ""}${u.emailPro ? ` · @${esc(E.domainOf(u.emailPro))}` : ""}</span>`;
       if (!p.units.length && !p.errors.length) { d.unitsMsg = { kind: "err", html: `Le tableau est vide : ajoutez ou importez des ${W.many}.` }; render(); return; }
       if (p.errors.length) { d.unitsMsg = { kind: "warn", html: `Liste à corriger :<ul>${p.errors.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` }; render(); return; }
       if (existing) {
         addUnits(existing, p.units, d);
-        log(`Ajout de ${plural(p.units.length, W.one)}`, existing.nom, existing.id);
+        log(`Ajout de ${plural(p.units.length, W.one, W.many)}`, existing.nom, existing.id);
         d.unitRows = [emptyRow("units")];
-        d.unitsMsg = { kind: "ok", html: `${plural(p.units.length, W.one)} ajoutée${p.units.length > 1 ? "s" : ""} : ${p.units.map(badge).join(" ")}` };
+        d.unitsMsg = { kind: "ok", html: `${plural(p.units.length, W.one, W.many)} ajoutée${p.units.length > 1 ? "s" : ""} : ${p.units.map(badge).join(" ")}` };
       } else {
-        d.unitRows = p.units.map((u) => ({ nom: u.nom, effectif: u.effectif == null ? "" : String(u.effectif) }));
+        d.unitRows = p.units.map((u) => ({ nom: u.nom, effectif: u.effectif == null ? "" : String(u.effectif), emailPro: u.emailPro || "" }));
         d.unitsMsg = { kind: "ok", html: `Liste enregistrée : ${p.units.map(badge).join(" ")}. Elle sera créée avec le client.` };
       }
       render();
@@ -1373,7 +1409,7 @@
       ["nom", "prenom", "tel", "unitId", "genre", "age", "ancEnt", "ancPoste"].forEach((k) => { p[k] = String(fd.get(k) || "").trim(); });
       p.poids = Number(fd.get("poids")) || null; p.taille = Number(fd.get("taille")) || null;
       p.aucunAntecedent = !!fd.get("aucun"); p.antecedents = fd.getAll("ante");
-      const errs = E.profileErrors(S.db, camp(S.part.campaignId), p);
+      const errs = E.profileErrors(S.db, camp(S.part.campaignId), p, S.part.email);
       if (errs.length) { S.part.error = `<ul>${errs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`; return render(); }
       S.part.step = "test"; S.part.section = 0; S.part.error = null; render();
     },
@@ -1409,6 +1445,15 @@
           u.effectifs = (u.effectifs || []).filter((e) => e.date !== d.effectifDate);
           u.effectifs.push({ date: d.effectifDate, valeur: Number(raw) }); u.effectifs.sort((x, y) => E.day(x.date) - E.day(y.date));
         });
+        /* v1.9 : e-mail pro par région/entreprise (Mutuelle / Assurance), facultatif ; changement tracé (sans l'adresse, seulement le domaine). */
+        if (existing.type === "M") {
+          existing.units.forEach((u) => {
+            const v = String((d.unitEmails || {})[u.id] ?? u.emailPro ?? "").trim().toLowerCase();
+            if (v === (u.emailPro || "")) { return; }
+            if (v) { u.emailPro = v; } else { delete u.emailPro; }
+            log(`E-mail pro de la région/entreprise ${v ? `réglé (@${E.domainOf(v)})` : "retiré (domaine du client)"}`, u.nom, existing.id);
+          });
+        }
         addUnits(existing, newUnits, d);
         const last = existing.effectifs[existing.effectifs.length - 1];
         if (Number(d.effectif) !== last.valeur) { existing.effectifs = existing.effectifs.filter((e) => e.date !== d.effectifDate); existing.effectifs.push({ date: d.effectifDate, valeur: Number(d.effectif) }); existing.effectifs.sort((x, y) => E.day(x.date) - E.day(y.date)); }
@@ -1419,7 +1464,7 @@
         S.db.seq.client += 1;
         const id = "C" + (S.db.seq.client);
         const c = { id, nom: d.nom.trim(), type: d.type, emailPro: (d.emailPro || "").trim().toLowerCase(), secteur: d.secteur, tests: d.tests, effectifs: [{ date: d.effectifDate, valeur: Number(d.effectif) }],
-          units: newUnits.map((u, i) => ({ id: `${id}-${i + 1}`, nom: u.nom, delayDays: d.type === "M" ? 7 : null, effectifs: u.effectif == null ? [] : [{ date: d.effectifDate, valeur: u.effectif }] })), options: { supCreeCampagnes: !!d.options.supCreeCampagnes }, theme, logo: d.logo || "", active: true, createdAt: S.now };
+          units: newUnits.map((u, i) => ({ id: `${id}-${i + 1}`, nom: u.nom, delayDays: d.type === "M" ? 7 : null, effectifs: u.effectif == null ? [] : [{ date: d.effectifDate, valeur: u.effectif }], ...(u.emailPro ? { emailPro: u.emailPro } : {}) })), options: { supCreeCampagnes: !!d.options.supCreeCampagnes }, theme, logo: d.logo || "", active: true, createdAt: S.now };
         S.db.clients.push(c);
         log("Création de client", c.nom, c.id);
         const acc = E.saveAccount(S.db, me(), { clientId: id, nom: d.compteNom, email: d.compteEmail, role: d.type === "E" ? "SUP_PRINCIPAL" : "ADMIN_MUTUELLE", units: [] }, S.now);
@@ -1445,6 +1490,11 @@
         if (me().role === "ADMIN_YODAN") { go("campaign", { campaignId: k.id }); } else { go("campaigns"); S.flash = { html: "Campagne créée. Yodan va attribuer les psychologues." }; render(); }
         openModal(qrModal(k, true));
       } catch (e) { if (!e.business) { throw e; } d.errors = e.list || [e.message]; d.checked = true; render(); window.scrollTo(0, 0); }
+    },
+    team(fd) {
+      const d = S.ui.td; d.nom = String(fd.get("nom") || ""); d.email = String(fd.get("email") || "");
+      try { const a = E.createYodanAdmin(S.db, me(), d, S.now); pushMail(a.email, TX.emails.motDePasseTemporaire()); closeModal(); toast("Compte créé ; mot de passe temporaire envoyé."); render(); }
+      catch (e) { if (!e.business) { throw e; } openModal(teamModal(d, e.list || [e.message])); }
     },
     psy(fd) {
       const d = S.ui.pd; d.nom = String(fd.get("nom") || ""); d.email = String(fd.get("email") || "");
@@ -1477,7 +1527,7 @@
       }
       const errs = E.avisErrors(S.db, r, S.ui.itw.avis, S.now);
       if (errs.length) { S.ui.itw.errors = errs; return render(); }
-      confirmModal("Envoyer le rapport", `Le rapport d'entretien de ${esc(r.pseudo)} est généré et l'avis est verrouillé. Seul l'avis orienté décision devient visible des décideurs. ${client(r.clientId).type === "M" ? "Le délai de la région démarre maintenant." : ""} Le salarié ne reçoit rien tant que vous n'utilisez pas « Envoyer au participant ».`, "avis-validate-ok", {}, "Envoyer le rapport");
+      confirmModal("Envoyer le rapport", `Le rapport d'entretien de ${esc(r.pseudo)} est généré et l'avis est verrouillé. Seul l'avis orienté décision devient visible des décideurs. ${client(r.clientId).type === "M" ? "Le délai de la région/entreprise démarre maintenant." : ""} Le salarié ne reçoit rien tant que vous n'utilisez pas « Envoyer au participant ».`, "avis-validate-ok", {}, "Envoyer le rapport");
     },
   };
   function finishLogin(a) {
@@ -1553,8 +1603,9 @@
     const date = d.effectifDate || E.isoDate(S.now);
     units.forEach((u) => {
       const id = `${c.id}-${c.units.length + 1}`;
-      c.units.push({ id, nom: u.nom, delayDays: c.type === "M" ? 7 : null, effectifs: u.effectif == null ? [] : [{ date, valeur: u.effectif }] });
+      c.units.push({ id, nom: u.nom, delayDays: c.type === "M" ? 7 : null, effectifs: u.effectif == null ? [] : [{ date, valeur: u.effectif }], ...(u.emailPro ? { emailPro: u.emailPro } : {}) });
       d.unitEffectifs = d.unitEffectifs || {}; d.unitEffectifs[id] = u.effectif == null ? "" : String(u.effectif);
+      d.unitEmails = d.unitEmails || {}; d.unitEmails[id] = u.emailPro || "";
     });
   }
   function readText(input, cb) { const f = input.files[0]; if (!f) { return; } const rd = new FileReader(); rd.onload = () => cb(String(rd.result)); rd.readAsText(f); }
@@ -1570,9 +1621,9 @@
   /* ================= Barre de maquette et notes ================= */
   function syncMockBar() {
     const sel = $("#role-select");
-    const cur = S.mode === "app" ? S.accountId : S.mode;
+    const cur = S.mode === "app" ? S.accountId : S.mode === "participant" ? `participant:${camp(S.part.campaignId).clientId}` : S.mode;
     if (!sel.options.length) {
-      const groups = [["Sans compte", [["login", "Page de connexion"], ["participant", "Participant (lien de campagne)"]]]];
+      const groups = [["Sans compte", [["login", "Page de connexion"], ...S.db.clients.filter((c) => c.active && S.db.campaigns.some((k) => k.clientId === c.id && E.campaignStatus(k, S.now) === "EN_COURS")).map((c) => [`participant:${c.id}`, `Participant — ${c.nom} (${c.type === "E" ? "Entreprise" : "Mutuelle / Assurance"})`])]]];
       const yodan = S.db.accounts.filter((a) => !a.clientId).map((a) => [a.id, `${E.ROLES[a.role]} — ${a.nom}${a.active ? "" : " · désactivé"}${a.mustChange ? " · invitation" : ""}`]);
       groups.push(["Yodan", yodan]);
       S.db.clients.forEach((c) => groups.push([`${c.nom}${c.active ? "" : " · désactivé"}`, S.db.accounts.filter((a) => a.clientId === c.id).map((a) => [a.id, `${E.ROLES[a.role]} — ${a.nom}${a.units.length ? " (" + a.units.map((u) => unitName(c.id, u)).join(", ") + ")" : ""}${a.mustChange ? " · 1re connexion" : ""}`])]));
@@ -1613,6 +1664,8 @@
         const inv = S.db.invitees.filter((i) => i.campaignId === P.campaignId && !S.db.responses.some((r) => r.inviteeId === i.id)).slice(0, 3);
         items.push(`Invités de la liste (identité préremplie ensuite) : ${inv.map((i) => link("part-fill-email", i.email, { email: i.email })).join(", ") || "—"}. Une adresse hors liste du bon domaine est aussi acceptée.`);
       }
+      const pc = client(camp(P.campaignId).clientId), withMail = pc.units.filter((u) => u.emailPro);
+      if (P.step === "email" && withMail.length) { items.push(`E-mail pro par région/entreprise : essayez ${withMail.map((u) => `${link("part-fill-email", `camille.exemple@${E.domainOf(u.emailPro)}`, { email: `camille.exemple@${E.domainOf(u.emailPro)}` })} (${esc(u.nom)})`).join(", ")}, ou une autre adresse : seules les régions/entreprises qui l'acceptent seront proposées au questionnaire.`); }
       if (P.step === "otp") { items.push(otpHint); }
       if (P.step === "profile") { items.push(`Questionnaire : ${link("part-random-profile", "remplir au hasard")}.`); }
       if (P.step === "test") { items.push(`Remplir tout le test pour un résultat ${link("part-preset", "vert", { zone: "VERT" })}, ${link("part-preset", "orange", { zone: "ORANGE" })} ou ${link("part-preset", "rouge", { zone: "ROUGE" })}.`); }
@@ -1625,7 +1678,7 @@
       if (S.screen === "validation" || S.screen === "detail") { items.push("« +1 jour » (barre du haut) fait courir les délais Mutuelle, qui démarrent à la validation de l'avis : décision appliquée à l'échéance, puis « délai dépassé de X jours » sans décision."); }
       if (S.screen === "validation") { items.push("Pour voir le verrou de séquence : filtre « État : Entretien en attente » (boutons grisés), puis validez l'avis du dossier en vous connectant comme psychologue (sélecteur Rôle / compte)."); }
       if (S.screen === "detail" && me().role !== "ADMIN_YODAN") { items.push("Médecin-conseil et superviseur secondaire voient l'identifiant (P-XXXXX), le rapport du test et l'avis du psychologue ; jamais le nom, les coordonnées ni le rapport d'entretien."); }
-      if (S.screen === "interviews") { items.push("Filtre « Direction / Région » : il apparaît quand la campagne couvre plusieurs directions ; les compteurs suivent le filtre. Filtrez sur « Entretien à faire » puis ouvrez un dossier : remplissez l'avis (III + avis orienté décision) et « Envoyer le rapport ». Revenez ensuite côté médecin-conseil ou Admin Yodan."); }
+      if (S.screen === "interviews") { items.push("Filtre « Direction » ou « Région/entreprise » : il apparaît quand la campagne couvre plusieurs directions ; les compteurs suivent le filtre. Filtrez sur « Entretien à faire » puis ouvrez un dossier : remplissez l'avis (III + avis orienté décision) et « Envoyer le rapport ». Revenez ensuite côté médecin-conseil ou Admin Yodan."); }
       if (S.screen === "interview") { items.push("« Générer le rapport » montre l'aperçu, même en brouillon. Comparez les versions « Complète » et « Salarié » (le point 4 disparaît). Après « Envoyer le rapport » : « Extraire » ouvre l'impression (enregistrer en PDF) et « Envoyer au participant » dépose un e-mail neutre dans la boîte simulée, avec un bouton pour ouvrir le lien côté salarié. Essayez d'envoyer sans synthèse ni orientation : refus avec la liste des points à corriger."); }
       if (S.screen === "campaigns" && me().role === "SUP_PRINCIPAL") { items.push("Option activée pour Alpha Industries (fiche client › Options). Le superviseur principal de Mutuelle Beta ne voit pas ce menu : l'option est désactivée pour ce client. La campagne « Production & Logistique » a été créée par le superviseur principal d'Alpha et cible 2 directions."); }
       if (S.screen === "clientForm") { items.push("Effectif par direction : modifiez une valeur, l'avertissement d'écart se met à jour en direct. Gamma Services a volontairement un écart (20 + 35 ≠ 60). L'enregistrement n'est jamais bloqué."); }
@@ -1652,7 +1705,14 @@
       const v = e.target.value;
       S.modal = null;
       if (v === "login") { S.mode = "login"; S.accountId = null; S.login = { step: "cred" }; return render(); }
-      if (v === "participant") { S.mode = "participant"; S.accountId = null; openCampaign(S.db.campaigns.find((k) => E.campaignStatus(k, S.now) === "EN_COURS" && client(k.clientId).active).id); return render(); }
+      if (v.startsWith("participant")) {
+        /* Une page participant par client (campagne en cours, générale de préférence). */
+        const cid = v.split(":")[1];
+        const list = S.db.campaigns.filter((k) => E.campaignStatus(k, S.now) === "EN_COURS" && client(k.clientId).active && (!cid || k.clientId === cid));
+        const k = list.find((x) => !(x.unitIds || []).length) || list[0];
+        if (!k) { toast("Aucune campagne en cours pour ce client.", true); return render(); }
+        S.mode = "participant"; S.accountId = null; openCampaign(k.id); return render();
+      }
       const a = E.byId(S.db.accounts, v);
       if (a.mustChange || !a.active || (a.clientId && !client(a.clientId).active)) {
         S.mode = "login"; S.accountId = null; S.login = { step: "cred", email: a.email, info: null };

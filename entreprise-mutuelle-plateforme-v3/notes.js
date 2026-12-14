@@ -20,6 +20,8 @@ window.EM_NOTES = {
   participant: {
     titre: "Parcours participant (lien ou QR code)",
     choix: [
+      "v1.9 (14/12/2026) — E-mail pro par région/entreprise (Mutuelle / Assurance) : l'adresse est acceptée si au moins une région/entreprise de la campagne accepte son domaine (le sien, sinon celui du client, sinon aucun contrôle). Au questionnaire, seules ces régions/entreprises sont proposées ; s'il n'en reste qu'une, elle est déduite de l'adresse (lecture seule). Essai : Assurance Omega, « Sigma BTP » exige @sigma.exemple.test, « Tau Distribution » @tau.exemple.test, « Upsilon Conseil » est ouverte.",
+      "v1.9.1 (14/12/2026) — Une page participant par client dans le sélecteur (Alpha Industries, Mutuelle Beta, Assurance Omega). Pour un client Mutuelle / Assurance, le champ reste « Région/entreprise ».",
       "Aux couleurs du client (thème + logo), sans compte. Étapes : e-mail → code OTP → consentement → questionnaire général → test BSPA (5 pages) → résultat.",
       "Contrôle du nom de domaine si le client a un e-mail professionnel (Alpha : @alpha.exemple.test). Mutuelle Beta n'en a pas : ouvert à tous. Une seule réponse par adresse et par campagne.",
       "Consentement en premier : cases distinctes (traitement des données ; entretien avec un psychologue). Mutuelle : 3e case obligatoire, transmission de l'avis (pas des notes) aux professionnels de santé de la mutuelle. Le texte explique la finalité, les destinataires et qu'un refus arrête le parcours de prise en charge. Date et version (consentement-v2) enregistrées.",
@@ -42,6 +44,7 @@ window.EM_NOTES = {
   clients: {
     titre: "Clients (Admin Yodan)",
     choix: [
+      "v1.9 — Type « Mutuelle / Assurance » (libellé de l'application). Sous le nom : domaine du client, et nombre d'e-mails pro définis par région/entreprise.",
       "Bouton « Créer un client » en haut. Filtres : nom, secteur, type (et statut actif / désactivé).",
       "Par ligne : Voir les campagnes, Configurer, Comptes, Activer / Désactiver. Un client désactivé n'a plus accès (connexion et liens de campagne) ; ses données restent conservées.",
       "Effectif affiché = dernière valeur enregistrée ; l'historique daté est dans « Configurer ».",
@@ -51,6 +54,9 @@ window.EM_NOTES = {
   clientForm: {
     titre: "Fiche client (création / configuration)",
     choix: [
+      "v1.9 (14/12/2026) — Mutuelle / Assurance : le libellé « Région » devient « Région/entreprise » partout (fiche, comptes, délais, décisions, tableau de bord, questionnaire), comme dans l'application.",
+      "v1.9 — E-mail professionnel par région/entreprise (Mutuelle / Assurance seulement), facultatif comme celui du client : 3e colonne du tableau de saisie et du modèle CSV ; pour les existantes, colonne du tableau « Effectif par région/entreprise et e-mail professionnel ». Vide = domaine du client (ou ouverte à tous si le client n'en a pas). Chaque changement est tracé dans l'historique (domaine seulement).",
+      "v1.9 — Alignement sur l'application : la section « Options » n'apparaît qu'en configuration (pas à la création), après « Tests proposés » ; le changement de l'option est tracé dans l'historique.",
       "Tous les champs du § 4.1. Le type (Entreprise / Mutuelle) n'est plus modifiable après la création : il détermine les rôles et les règles de délai.",
       "Effectif daté : chaque modification ajoute une ligne (valeur + date). Une campagne utilise l'effectif enregistré à sa date de lancement (décision 11).",
       "Directions / régions : une par ligne, ou import d'un fichier .csv/.txt (une valeur par ligne). En configuration, on peut en ajouter ; une direction/région déjà utilisée ne se supprime pas.",
@@ -66,6 +72,8 @@ window.EM_NOTES = {
       "Écart entre la somme des directions et l'effectif global : simple avertissement (choix retenu). Faut-il aussi l'afficher au superviseur principal dans son tableau de bord ?",
       "Liste des 21 secteurs CIAP 2014 : libellés à vérifier sur le document ANSTAT.",
       "Logo SVG : on le nettoie côté serveur (un SVG peut contenir du script). Alternative : n'accepter que PNG/JPG.",
+      "Validé le 14/12/2026 — L'e-mail pro d'une région/entreprise remplace celui du client pour ses membres (il ne s'y ajoute pas).",
+      "Validé le 14/12/2026 — Pas d'e-mail pro par direction pour une Entreprise : Mutuelle / Assurance seulement.",
     ],
   },
   accounts: {
@@ -117,7 +125,9 @@ window.EM_NOTES = {
   campaignForm: {
     titre: "Création d'une campagne",
     choix: [
-      "Admin Yodan : sélection multiple des psychologues actifs (au moins un). Assistante sociale et médecin-conseil : pas de choix, l'attribution reste à Yodan.",
+      "v1.9 (14/12/2026) — Comme l'application : « Premier participant : titulaire du compte » (superviseur principal pour une Entreprise, Administrateur pour une Mutuelle / Assurance), case cochée par défaut. Seul l'e-mail de son compte est repris ; il complète nom, téléphone et région/entreprise au questionnaire. S'il figure déjà dans la liste, la ligne de la liste est gardée. Son adresse doit respecter les domaines de la cible.",
+      "v1.9 — Contrôle du domaine des e-mails de la liste : domaines des régions/entreprises ciblées (e-mail pro propre, sinon celui du client). Le message liste les domaines acceptés.",
+      "Admin Yodan : sélection multiple des psychologues actifs, facultative depuis la v1.9 (comme l'application : attribuables ensuite depuis la liste des campagnes ; tant qu'aucun n'est attribué, les entretiens ne peuvent pas commencer). Assistante sociale et médecin-conseil : pas de choix, l'attribution reste à Yodan.",
       "v1.8 (10/12/2026) — Liste : tableau CRUD (nom, prénom, e-mail professionnel, téléphone), une ligne par personne, « + Ajouter une ligne » / « Supprimer », ou import d'un fichier tableur exporté en CSV (lignes ajoutées au tableau). La direction / région est retirée du modèle et du tableau : la personne la choisit au questionnaire. Un ancien fichier avec une 5e colonne reste accepté (colonne ignorée).",
       "Contrôles ligne par ligne avant l'enregistrement : e-mail valide et du bon domaine, téléphone obligatoire, pas de doublon. Les erreurs sont listées avec le numéro de ligne du tableau.",
       "À l'enregistrement : lien unique + QR code affichés tout de suite.",
@@ -208,6 +218,15 @@ window.EM_NOTES = {
       "Double authentification : la maquette garde le code OTP par e-mail. Faut-il une application d'authentification pour les psychologues ?",
       "Répartition des dossiers entre plusieurs psychologues d'une même campagne : libre (le premier qui ouvre), ou attribution dossier par dossier ?",
     ],
+  },
+  team: {
+    titre: "Équipe Yodan (Admin Yodan)",
+    choix: [
+      "v1.9 (14/12/2026) — Onglet repris de l'application : comptes Admin Yodan nominatifs, pour que le journal sache qui a fait quoi.",
+      "Création : nom + e-mail ; mot de passe temporaire envoyé par e-mail, à changer à la première connexion ; code de vérification à chaque connexion.",
+      "Désactiver / réactiver, renvoyer le mot de passe. Jamais sur son propre compte ; il reste toujours au moins un compte actif. Chaque action est tracée.",
+    ],
+    questions: [],
   },
   interviews: {
     titre: "Entretiens (psychologue ; Admin Yodan depuis le 07/12/2026)",
