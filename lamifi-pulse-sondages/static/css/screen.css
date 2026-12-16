@@ -923,7 +923,7 @@ body {
 }
 
 .poll-card__fill--pre,
-.poll-card__legend--pre {
+.poll-card__legend.poll-card__legend--pre {
   background: #9db4d8;
 }
 

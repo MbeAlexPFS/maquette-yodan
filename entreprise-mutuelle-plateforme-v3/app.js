@@ -544,7 +544,7 @@
     const aria = tot ? `${x.label} : ${E.ZONES.map((z) => `${E.DIM_ZONE_LIB[z]} ${bil(R[z].n)}`).join(", ")} sur ${tot} ; rouge = signal fort` : `${x.label} : aucun bilan`;
     const segs = tot ? E.ZONES.filter((z) => R[z].n).map((z) => `<span class="z-${z}" data-zone="${z}" data-n="${R[z].n}" style="width:${(R[z].n / tot) * 100}%" title="${E.DIM_ZONE_LIB[z]}${z === "ROUGE" ? " (signal fort)" : ""} : ${bil(R[z].n)} sur ${tot}">${(R[z].n / tot) * 100 >= 4 ? R[z].n : ""}</span>`).join("") : "";
     return `<div class="card alert-card" data-dim="${x.key}"><h3>${esc(x.label)}</h3>
-      <p class="small muted" style="margin-top:-.3rem">Nombre de bilans dans chaque zone, sur <strong class="alert-total">${tot}</strong> bilan${tot > 1 ? "s" : ""}. Ce n'est pas une moyenne : un seul signal fort suffit à classer un bilan en rouge.</p>
+      <p class="small muted" style="margin-top:-.3rem">Nombre de bilans dans chaque zone, sur <strong class="alert-total">${tot}</strong> bilan${tot > 1 ? "s" : ""}.</p>
       <div class="zsplit" role="img" aria-label="${esc(aria)}" title="${esc(E.DIM_LECTURE.E)}">${segs}</div>
       <div class="mini-legend"><span><i class="s-VERT"></i>Vert : bon</span><span><i class="s-ORANGE"></i>Orange : modéré</span><span><i class="s-ROUGE"></i>Rouge : signal fort (un item au niveau maximal ou un total d'au moins 4 sur 6)</span></div></div>`;
   }
