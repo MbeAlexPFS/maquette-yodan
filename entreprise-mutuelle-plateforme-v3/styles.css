@@ -225,6 +225,14 @@ table.rt { width: 100%; border-collapse: collapse; font-size: .87rem; background
 .send-history > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .send-history[open] > summary { border-bottom: 1px solid var(--border); }
 .send-history > .timeline { margin: .5rem .6rem .5rem .8rem; }
+/* Lot hybride (17/12/2026) : barre de progression */
+.batch-progress { height: 14px; background: #e6ebf1; border-radius: 50px; overflow: hidden; margin: .8rem 0 .4rem; }
+.batch-progress span { display: block; height: 100%; background: var(--brand); border-radius: 50px; transition: width .3s ease; }
+.batch-status { margin: 0 0 .8rem; }
+.batch-parts { list-style: none; margin: .8rem 0; padding: 0; border: 1px solid var(--border); border-radius: 4px; }
+.batch-parts li { display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap; padding: .5rem .7rem; }
+.batch-parts li + li { border-top: 1px solid var(--border); }
+@media (prefers-reduced-motion: reduce) { .batch-progress span { transition: none; } }
 
 /* ---------- Connexion ---------- */
 .login { min-height: 640px; display: grid; place-items: center; padding: 2rem 1rem; background: linear-gradient(180deg, #F7F0E6, #FFFCF6); }

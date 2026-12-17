@@ -310,13 +310,85 @@
   /** Rapport autonome (un fichier du ZIP) : même gabarit que l'extraction PDF, prêt à imprimer. */
   const REPORT_CSS = "body{font-family:Exo,Arial,sans-serif;color:#2F3E4C;max-width:780px;margin:24px auto;padding:0 16px;font-size:14px}h3{font-family:Exo,Arial,sans-serif;font-weight:600;color:#002C4C;font-size:1rem;border-bottom:1px solid #c9d3de;margin:1.1rem 0 .4rem;padding-bottom:.2rem}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #e1e6ec;padding:.3rem .4rem;text-align:left}.num{text-align:right}.report-head{display:flex;justify-content:space-between;gap:1rem;border-bottom:3px solid #296DA8;padding-bottom:.6rem}.small{font-size:.85rem}.muted{color:#576671}dl{display:grid;grid-template-columns:220px 1fr;gap:.4rem .8rem}dt{font-weight:500;color:#576671}dd{margin:0}.prewrap{white-space:pre-wrap}.badge{font-size:.75rem;border:1px solid #c9d3de;border-radius:50px;padding:0 .45rem}.banner{display:none}@media print{body{margin:0}}";
   const reportDoc = (rep) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Rapport d'entretien ${esc(rep.pseudo)}</title><style>${REPORT_CSS}</style></head><body>${reportHtml(rep)}<p class="muted small">Maquette — données fictives.</p></body></html>`;
-  /** Téléchargement en lot (décision du 17/12/2026) : un ZIP, un fichier par participant, nommé par pseudonyme. */
-  function downloadZip(name, reps) {
-    const blob = new Blob([E.zipFiles(reps.map((rep) => ({ name: E.reportFileName(rep), text: reportDoc(rep) })))], { type: "application/zip" });
+  /** Téléchargement en lot (décision du 17/12/2026) : un ZIP assemblé dans le navigateur, un fichier par participant. */
+  function downloadZip(name, files) {
+    const blob = new Blob([E.zipFiles(files)], { type: "application/zip" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
+  /*
+   * Lot hybride (17/12/2026) : le navigateur demande les rapports un par un (le serveur génère chaque PDF), affiche la
+   * progression et le temps restant, puis assemble le ZIP. Maquette : la génération est simulée au rythme mesuré dans
+   * l'application (~0,7 s par rapport, avec une variation).
+   */
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  /** Lots déjà téléchargés pendant la session (campagne + filtre + version), pour les marquer « téléchargé ». */
+  function batchDone(campaignId = S.batch && S.batch.plan.campaignId) {
+    const key = `${campaignId}|${S.ui.pf.unitId || ""}|${(S.batch && S.batch.plan.version) || S.ui.batchVersion || "COMPLET"}`;
+    S.ui.batchDone = S.ui.batchDone || {};
+    return (S.ui.batchDone[key] = S.ui.batchDone[key] || {});
+  }
+  const warnUnload = (e) => { e.preventDefault(); e.returnValue = ""; };
+  function batchModalHtml() {
+    const B = S.batch, k = camp(B.plan.campaignId), total = B.plan.ids.length, pct = Math.round((B.done / total) * 100);
+    const what = `${esc(client(k.clientId).nom)} · ${esc(k.nom)} · version ${B.plan.version === "SALARIE" ? "salarié" : "complète"}${B.plan.parts > 1 ? ` · <strong>lot ${B.plan.part}/${B.plan.parts}</strong> (rapports ${B.plan.from} à ${B.plan.to} sur ${B.plan.total})` : ""}`;
+    const bar = `<div class="batch-progress" role="progressbar" aria-label="Rapports générés" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${B.done}" aria-valuetext="${B.done} sur ${total} rapports"><span style="width:${pct}%"></span></div>`;
+    if (B.state === "RUN") {
+      const left = E.batchRemaining(B.done, total, Date.now() - B.start);
+      return `<h2>Téléchargement en cours…</h2><p class="small muted">${what}</p>${bar}
+        <p class="batch-status" aria-live="polite"><strong>${B.done} / ${total} rapports</strong> (${pct} %) · temps restant : ${E.fmtDuration(left)}</p>
+        <div class="banner warn">Gardez cette page ouverte : les rapports sont préparés un par un, puis le ZIP s'enregistre automatiquement à la fin.</div>
+        <div class="form-actions"><button type="button" class="btn ghost" data-act="batch-cancel">Annuler le téléchargement</button></div>`;
+    }
+    const done = B.done ? `${plural(B.done, "rapport")} déjà généré${B.done > 1 ? "s" : ""} (inscrit${B.done > 1 ? "s" : ""} dans leur historique d'envoi)` : "aucun rapport généré";
+    const end = B.state === "DONE"
+      ? `<h2>Téléchargement terminé</h2><p class="small muted">${what}</p>${bar}<div class="banner ok"><strong>${plural(total, "rapport")}</strong> dans le fichier <strong>${esc(B.fileName)}</strong>, en ${((sec) => (sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${sec % 60} s`))(Math.max(1, Math.round((B.end - B.start) / 1000)))}. Vérifiez votre dossier de téléchargements.</div>`
+      : B.state === "CANCELLED"
+        ? `<h2>Téléchargement annulé</h2><p class="small muted">${what}</p>${bar}<div class="banner">Annulé à ${B.done} / ${total} : ${done}. Aucun fichier n'a été enregistré.</div>`
+        : `<h2>Téléchargement interrompu</h2><p class="small muted">${what}</p>${bar}<div class="banner err" role="alert">${esc(B.error)} Arrêt à ${B.done} / ${total} : ${done}. Aucun fichier n'a été enregistré.</div>`;
+    const next = B.state === "DONE" && B.plan.part < B.plan.parts
+      ? `<button type="button" class="btn" data-act="reports-batch-next">Télécharger le lot ${B.plan.part + 1}/${B.plan.parts}</button>` : "";
+    return `${end}<div class="form-actions"><button type="button" class="btn${next ? " ghost" : ""}" data-act="batch-close">Fermer</button>${next}</div>`;
+  }
+  function updateBatch() {
+    if (!S.batch || !S.modal) { return; }
+    S.modal.html = batchModalHtml();
+    const box = $("#modal-root .modal");
+    if (box) { box.innerHTML = S.modal.html; const b = box.querySelector("button"); if (b && document.activeElement !== b) { b.focus(); } }
+  }
+  async function runBatch(plan) {
+    const B = S.batch = { plan, done: 0, files: [], start: Date.now(), end: 0, state: "RUN", error: "", fileName: "" };
+    openModal(batchModalHtml());
+    window.addEventListener("beforeunload", warnUnload);
+    const tick = setInterval(updateBatch, 1000); // temps restant rafraîchi même entre deux rapports
+    try {
+      for (const id of plan.ids) {
+        await sleep(E.BATCH_SECONDS_PER_REPORT * 1000 * (0.7 + Math.random() * 0.6));
+        if (B.state !== "RUN") { break; }
+        try {
+          const rep = E.batchReport(S.db, me(), plan.campaignId, plan.version, id, S.now);
+          B.files.push({ name: E.reportFileName(rep), text: reportDoc(rep) }); B.done += 1;
+        } catch (e) {
+          if (!e.business) { throw e; }
+          B.state = "ERROR"; B.error = e.message;
+        }
+        updateBatch();
+      }
+      if (B.state === "RUN") {
+        B.state = "DONE"; B.end = Date.now();
+        B.fileName = `rapports-entretien-${plan.campaignId}-${E.isoDate(S.now)}-${plan.version === "SALARIE" ? "salarie" : "complet"}${plan.parts > 1 ? `-lot-${plan.part}-sur-${plan.parts}` : ""}.zip`;
+        downloadZip(B.fileName, B.files);
+        batchDone()[plan.part] = true;
+      }
+    } finally {
+      clearInterval(tick);
+      window.removeEventListener("beforeunload", warnUnload);
+      B.files = []; // rien ne reste en mémoire une fois le ZIP enregistré ou le lot arrêté
+      updateBatch();
+    }
+  }
+
   /**
    * Historique d'envoi d'un entretien (17/12/2026), repliable, fermé par défaut : extrait du journal (E.interviewHistory).
    * Les envois au salarié portent l'état de leur lien (actif, expiré, remplacé). L'ouverture/fermeture est retenue pendant la session.
@@ -1184,7 +1256,11 @@
 
   /* ================= Modale ================= */
   function openModal(html, wide = false) { S.modal = { html, wide }; renderModal(); }
-  function closeModal() { S.modal = null; renderModal(); }
+  function closeModal() {
+    if (S.batch && S.batch.state === "RUN") { S.batch.state = "CANCELLED"; updateBatch(); return; } // fermer pendant le lot = annuler
+    if (S.batch) { S.batch = null; }
+    S.modal = null; renderModal();
+  }
   function renderModal() {
     const root = $("#modal-root");
     root.innerHTML = S.modal ? `<div class="modal${S.modal.wide ? " wide" : ""}" role="dialog" aria-modal="true">${S.modal.html}</div>` : "";
@@ -1238,22 +1314,41 @@
       if (rep) { printReport(rep); }
       render();
     },
-    /* Téléchargement en lot (17/12/2026) : choix de la version, puis un seul PDF ; chaque rapport est tracé. */
+    /* Téléchargement en lot (17/12/2026, hybride) : version + durée estimée, puis fenêtre de progression.
+       Au-delà de 300 rapports : découpage en lots de 300 au plus, téléchargés l'un après l'autre (un ZIP chacun). */
     "reports-batch"(el) {
       const k = camp(el.dataset.id), n = E.psyRows(S.db, me(), S.now, { campaignId: k.id, unitId: S.ui.pf.unitId || "", state: "VALIDE" }).length;
-      openModal(`<h2>Télécharger les rapports en lot</h2>
-        <p><strong>${plural(n, "rapport")} envoyé${n > 1 ? "s" : ""}</strong> · ${esc(client(k.clientId).nom)} · ${esc(k.nom)}${S.ui.pf.unitId ? ` · ${esc(unitName(k.clientId, S.ui.pf.unitId))}` : ""}. Les entretiens à faire ou en brouillon ne sont pas inclus.</p>
-        <fieldset class="field"><legend>Version</legend><div class="choices">${E.REPORT_VERSIONS.map((x) => `<label><input type="radio" name="batchVersion" value="${x}"${x === "COMPLET" ? " checked" : ""}> ${x === "COMPLET" ? "Complète (avec le commentaire au décideur)" : "Salarié (sans le point 4)"}</label>`).join("")}</div></fieldset>
-        <p class="small muted">Un fichier ZIP, un rapport par participant, nommé par identifiant (P-XXXXX), jamais par nom. Chaque rapport téléchargé est inscrit dans son historique d'envoi.</p>
-        <div class="form-actions"><button type="button" class="btn ghost" data-act="modal-close">Annuler</button><button type="button" class="btn" data-act="reports-batch-ok" data-id="${k.id}">Télécharger (ZIP)</button></div>`);
+      const parts = E.batchParts(n), done = batchDone(k.id), speed = `environ ${String(E.BATCH_SECONDS_PER_REPORT).replace(".", ",")} s par rapport`;
+      const intro = `<p><strong>${plural(n, "rapport")} envoyé${n > 1 ? "s" : ""}</strong> · ${esc(client(k.clientId).nom)} · ${esc(k.nom)}${S.ui.pf.unitId ? ` · ${esc(unitName(k.clientId, S.ui.pf.unitId))}` : ""}. Les entretiens à faire ou en brouillon ne sont pas inclus.</p>
+        <fieldset class="field"><legend>Version</legend><div class="choices">${E.REPORT_VERSIONS.map((x) => `<label><input type="radio" name="batchVersion" value="${x}"${x === (S.ui.batchVersion || "COMPLET") ? " checked" : ""} data-batch-version> ${x === "COMPLET" ? "Complète (avec le commentaire au décideur)" : "Salarié (sans le point 4)"}</label>`).join("")}</div></fieldset>`;
+      const foot = '<p class="small muted">Un fichier ZIP par lot, un rapport par participant, nommé par identifiant (P-XXXXX), jamais par nom. Chaque rapport téléchargé est inscrit dans son historique d\'envoi.</p>';
+      if (parts === 1) {
+        openModal(`<h2>Télécharger les rapports en lot</h2>${intro}
+          <div class="banner warn"><strong>L'opération peut prendre du temps : ${E.fmtDuration(E.batchEstimate(n))}</strong> (${speed}). Une barre indique la progression ; gardez la page ouverte jusqu'à la fin. Vous pouvez annuler à tout moment.</div>${foot}
+          <div class="form-actions"><button type="button" class="btn ghost" data-act="modal-close">Annuler</button><button type="button" class="btn" data-act="reports-batch-ok" data-id="${k.id}" data-part="1">Télécharger (ZIP)</button></div>`);
+        return;
+      }
+      const sizes = Array.from({ length: parts }, (_, i) => Math.min(E.BATCH_MAX, n - i * E.BATCH_MAX));
+      openModal(`<h2>Télécharger les rapports en lot</h2>${intro}
+        <div class="banner warn"><strong>Plus de ${E.BATCH_MAX} rapports : ils sont répartis en ${parts} lots</strong>, à télécharger l'un après l'autre (un ZIP chacun). L'opération peut prendre du temps : ${E.fmtDuration(E.batchEstimate(n))} au total (${speed}). Gardez la page ouverte pendant chaque lot.</div>
+        <ul class="batch-parts">${sizes.map((size, i) => { const from = i * E.BATCH_MAX + 1; return `<li><span><strong>Lot ${i + 1}/${parts}</strong> · rapports ${from} à ${from + size - 1} · ${E.fmtDuration(E.batchEstimate(size))}${done[i + 1] ? ' <span class="badge VERT plain">téléchargé</span>' : ""}</span><button type="button" class="btn sm${done[i + 1] ? " ghost" : ""}" data-act="reports-batch-ok" data-id="${k.id}" data-part="${i + 1}">${done[i + 1] ? "Retélécharger" : "Télécharger"} le lot ${i + 1}</button></li>`; }).join("")}</ul>
+        <p class="small muted">Les lots suivent la date d'envoi des rapports : un rapport envoyé entre-temps rejoint le dernier lot, les lots déjà téléchargés ne changent pas.</p>${foot}
+        <div class="form-actions"><button type="button" class="btn ghost" data-act="modal-close">Fermer</button></div>`);
     },
     "reports-batch-ok"(el) {
       const k = camp(el.dataset.id), version = ($('input[name="batchVersion"]:checked') || {}).value || "COMPLET";
-      const reps = attempt(() => E.exportReportsBatch(S.db, me(), k.id, version, S.now, { unitId: S.ui.pf.unitId || "" }));
-      closeModal();
-      if (reps) { downloadZip(`rapports-entretien-${k.id}-${E.isoDate(S.now)}-${version === "SALARIE" ? "salarie" : "complet"}.zip`, reps); toast(`${plural(reps.length, "rapport")} dans le ZIP (version ${version === "SALARIE" ? "salarié" : "complète"}).`); }
-      render();
+      S.ui.batchVersion = version;
+      const plan = attempt(() => E.batchPlan(S.db, me(), k.id, version, S.now, { unitId: S.ui.pf.unitId || "", part: Number(el.dataset.part) || 1 }));
+      if (!plan) { closeModal(); render(); return; }
+      runBatch(plan);
     },
+    "reports-batch-next"() {
+      const p = S.batch.plan;
+      const plan = attempt(() => E.batchPlan(S.db, me(), p.campaignId, p.version, S.now, { unitId: p.unitId, part: p.part + 1 }));
+      if (plan) { S.batch = null; runBatch(plan); }
+    },
+    "batch-cancel"() { if (S.batch && S.batch.state === "RUN") { S.batch.state = "CANCELLED"; updateBatch(); } },
+    "batch-close"() { S.batch = null; closeModal(); render(); },
     "report-share"(el) {
       const r = E.byId(S.db.responses, el.dataset.id), active = (r.interview.shares || []).some((x) => x.at <= S.now && E.shareState(x, S.now) === "ACTIF");
       confirmModal("Envoyer le rapport au salarié", `Un e-mail <strong>sans aucune donnée de santé</strong> sera envoyé à <strong>${esc(r.email)}</strong> (adresse de son bilan). Il contient un lien valable ${E.SHARE_HOURS} h ; le salarié confirme son identité par un code reçu à la même adresse. Version envoyée : <strong>salarié</strong>, sans le commentaire au décideur.${active ? " Le lien envoyé précédemment sera annulé." : ""}`, "report-share-ok", { id: r.id }, "Envoyer");
@@ -1628,6 +1723,7 @@
       if (el.matches("[data-import-units]")) { return readText(el, (t) => { readClientForm(el.form); const d = S.ui.cf, add = E.unitRowsFromText(t, d.id ? client(d.id).type : d.type); Object.assign(d, { unitRows: appendRows(d.unitRows, add), unitsMsg: { kind: "", html: `${plural(add.length, "ligne importée", "lignes importées")} dans le tableau : relisez-les puis cliquez « Enregistrer ».` } }); render(); }); }
       if (el.matches("[data-import-list]")) { return readText(el, (t) => { readCampaignForm(el.form); const d = S.ui.kd, add = E.inviteeRowsFromText(t); Object.assign(d, { inviteeRows: appendRows(d.inviteeRows, add), checked: false, importMsg: { kind: "", html: `${plural(add.length, "ligne importée", "lignes importées")} dans le tableau : relisez-les puis cliquez « Enregistrer la liste ».` } }); render(); }); }
     });
+    document.addEventListener("change", (e) => { if (e.target.matches("[data-batch-version]")) { S.ui.batchVersion = e.target.value; const b = $(".modal [data-act=reports-batch-ok]"); if (b && $(".modal .batch-parts")) { ACT["reports-batch"](b); } } });
     document.addEventListener("toggle", (e) => { const id = e.target.dataset && e.target.dataset.sendHist; if (id) { S.ui.sendHist = { ...(S.ui.sendHist || {}), [id]: e.target.open }; } }, true);
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && S.modal) { closeModal(); }

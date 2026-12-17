@@ -691,20 +691,63 @@
     return rep;
   }
   /**
-   * Téléchargement en lot (17/12/2026) : tous les rapports envoyés d'une seule campagne (filtre région/direction facultatif),
-   * dans une version au choix (les deux pour le psychologue comme pour l'Admin Yodan), en ZIP d'un fichier par participant. Mêmes droits que l'extraction unitaire : campagne attribuée (psychologue)
-   * ou toute campagne (Admin Yodan). Chaque rapport est tracé individuellement (« en lot »), plus une ligne de synthèse
-   * par campagne (nombre de rapports, sans pseudonyme).
+   * Téléchargement en lot (17/12/2026), mode hybride (décision du 17/12/2026) : le serveur génère chaque PDF (même gabarit
+   * que « Extraire »), le navigateur les demande un par un, affiche la progression et assemble le ZIP en mémoire.
+   * Plus de longue requête (pas de délai dépassé) ni de ZIP temporaire sur le serveur.
+   *
+   * 1. batchPlan : contrôle les droits (campagne attribuée au psychologue, ou Admin Yodan), la version, et liste les rapports
+   *    envoyés de la campagne (filtre région/direction facultatif) = tuile « Rapports envoyés ». Une ligne de journal
+   *    « lancé » (campagne, nombre, version ; sans pseudonyme).
    */
-  function exportReportsBatch(db, account, campaignId, version, now, f = {}) {
+  const BATCH_SECONDS_PER_REPORT = 0.7; // mesuré dans l'application : ~0,7 s par PDF (35 rapports en 23,6 s)
+  const BATCH_MAX = 300; // décision du 17/12/2026 : 300 rapports au plus par lot (~25 Mo en mémoire du navigateur)
+  /**
+   * Rapports envoyés de la sélection, dans un ordre stable : date d'envoi du rapport (validation de l'avis), puis identifiant.
+   * Un rapport envoyé entre deux lots arrive toujours à la fin : les lots déjà téléchargés ne bougent pas.
+   */
+  function batchIds(db, account, k, now, f = {}) {
+    return psyRows(db, account, now, { campaignId: k.id, unitId: f.unitId || "", state: "VALIDE" })
+      .map((row) => byId(db.responses, row.responseId))
+      .sort((a, b) => avisValidatedAt(a, now) - avisValidatedAt(b, now) || Number(a.id.replace(/\D/g, "")) - Number(b.id.replace(/\D/g, "")) || a.id.localeCompare(b.id))
+      .map((r) => r.id);
+  }
+  /** Nombre de lots pour n rapports (17/12/2026 : au-delà de 300, découpage au lieu d'un refus). */
+  function batchParts(n) { return Math.max(1, Math.ceil(n / BATCH_MAX)); }
+  function batchPlan(db, account, campaignId, version, now, f = {}) {
     const k = byId(db.campaigns, campaignId);
     if (!k || !interviewCampaigns(db, account).some((x) => x.id === k.id)) { fail("Accès refusé."); }
     if (!REPORT_VERSIONS.includes(version)) { fail("Version de rapport inconnue."); }
-    const rows = psyRows(db, account, now, { campaignId: k.id, unitId: f.unitId || "", state: "VALIDE" });
-    if (!rows.length) { fail("Aucun rapport envoyé à télécharger pour cette sélection."); }
-    const reps = rows.map((row) => exportReport(db, account, row.responseId, version, now, true));
-    addLog(db, { at: now, actorId: account.id, clientId: k.clientId, action: `Téléchargement en lot des rapports d'entretien (ZIP, ${reps.length} rapport${reps.length > 1 ? "s" : ""}, version ${version === "SALARIE" ? "salarié" : "complète"})`, target: k.nom });
-    return reps;
+    const all = batchIds(db, account, k, now, f);
+    if (!all.length) { fail("Aucun rapport envoyé à télécharger pour cette sélection."); }
+    const parts = batchParts(all.length), part = f.part === undefined ? 1 : f.part;
+    if (!Number.isInteger(part) || part < 1 || part > parts) { fail(`Lot inconnu : la sélection compte ${parts} lot${parts > 1 ? "s" : ""}.`); }
+    const ids = all.slice((part - 1) * BATCH_MAX, part * BATCH_MAX);
+    addLog(db, { at: now, actorId: account.id, clientId: k.clientId, action: `Téléchargement en lot des rapports d'entretien lancé (ZIP, ${ids.length} rapport${ids.length > 1 ? "s" : ""}${parts > 1 ? `, lot ${part}/${parts}` : ""}, version ${version === "SALARIE" ? "salarié" : "complète"})`, target: k.nom });
+    return { campaignId: k.id, version, unitId: f.unitId || "", ids, part, parts, total: all.length, from: (part - 1) * BATCH_MAX + 1, to: (part - 1) * BATCH_MAX + ids.length, estimate: batchEstimate(ids.length) };
+  }
+  /**
+   * 2. batchReport : un rapport du lot, demandé par le navigateur. La liste vient du navigateur (non fiable) : on revérifie
+   *    à chaque fois que le dossier appartient bien à la campagne, que le rapport est envoyé et que le compte y a droit.
+   *    Tracé « en lot » au moment où il est servi (un lot annulé garde la trace des rapports déjà reçus).
+   */
+  function batchReport(db, account, campaignId, version, responseId, now) {
+    const k = byId(db.campaigns, campaignId), r = byId(db.responses, responseId);
+    if (!k || !interviewCampaigns(db, account).some((x) => x.id === k.id)) { fail("Accès refusé."); }
+    if (!r || r.campaignId !== k.id) { fail("Ce dossier ne fait pas partie de la campagne."); }
+    return exportReport(db, account, r.id, version, now, true);
+  }
+  /** Durée estimée (secondes) pour n rapports. */
+  function batchEstimate(n) { return Math.ceil(n * BATCH_SECONDS_PER_REPORT); }
+  /** Temps restant (secondes) : estimation de départ, puis rythme réellement observé. */
+  function batchRemaining(done, total, elapsedMs) {
+    if (done >= total) { return 0; }
+    return done ? Math.ceil((elapsedMs / 1000 / done) * (total - done)) : batchEstimate(total - done);
+  }
+  /** Durée lisible : « moins de 5 s », « environ 25 s », « environ 3 min ». */
+  function fmtDuration(sec) {
+    if (sec < 5) { return "moins de 5 s"; }
+    if (sec < 55) { return `environ ${Math.max(5, Math.round(sec / 5) * 5)} s`; }
+    return `environ ${Math.ceil(sec / 60)} min`;
   }
   /** Nom d'un fichier du ZIP : pseudonyme et version seulement (jamais le nom de la personne). */
   function reportFileName(rep) { return `rapport-${rep.pseudo}-${rep.version === "SALARIE" ? "salarie" : "complet"}.html`; }
@@ -1680,7 +1723,7 @@
   window.EM = {
     D, H, SECTEURS, ROLES, ROLES_BY_TYPE, UNIT_WORD, ZONES, ZONE, SCALES, SECTIONS, N_ITEMS, DIMS, OPTIONS, GROUPS, SEUIL_ANONYMAT, CAMPAIGN_STATUS, INTERVIEW, SCREENS,
     RISQUES, TYPES, URGENCES, CONCORDANCES, ORIENTATIONS, REPORT_VERSIONS, SHARE_HOURS, SHARE_STATE, QUESTIONS, ITEM_SENS, signalNiveaux,
-    buildReport, exportReport, exportReportsBatch, interviewHistory, reportFileName, zipFiles, shareReport, shareState, openShare, decisionAvis,
+    buildReport, exportReport, batchPlan, batchReport, batchEstimate, batchRemaining, fmtDuration, BATCH_SECONDS_PER_REPORT, BATCH_MAX, batchParts, interviewHistory, reportFileName, zipFiles, shareReport, shareState, openShare, decisionAvis,
     latestAt, unitEffectifAt, sumUnitsAt, effectifGap, campaignUnitIds, supCreatesCampaigns,
     scoreBspa, imc, imcCategorie, imcMessage, imcGroupe, theme, contrast,
     day, days, fmtDate, fmtDateTime, isoDate, domainOf, isEmail, isPhone, byId, clientOf, campaignOf, unitOf,

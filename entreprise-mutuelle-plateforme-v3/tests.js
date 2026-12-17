@@ -730,28 +730,90 @@ function runTests() {
     if (other) { eq(E.interviewHistory(db, other, r, NOW + 2 * H), [], "psychologue d'une autre campagne"); }
     ["VALIDATEUR", "SUP_SECONDAIRE", "SUP_PRINCIPAL", "ADMIN_MUTUELLE"].forEach((role) => { const x = acc(db, role, "C2"); if (x) { eq(E.interviewHistory(db, x, r, NOW + 2 * H), [], role); } });
   });
-  test("Lot · seulement les rapports envoyés d'une campagne (et du filtre région), les deux versions pour psychologue et Admin Yodan, chaque rapport tracé « en lot » + une ligne de synthèse", (db) => {
+  /** Lot hybride : plan, puis chaque rapport demandé un par un (comme le navigateur). */
+  const runBatch = (db, account, k, version, at, f = {}) => { const plan = E.batchPlan(db, account, k.id, version, at, f); return plan.ids.map((id) => E.batchReport(db, account, k.id, version, id, at)); };
+  test("Lot · seulement les rapports envoyés d'une campagne (et du filtre région), les deux versions pour psychologue et Admin Yodan, une ligne « lancé » puis un log par rapport servi", (db) => {
     const k = enCours(db, "C2"), psy = E.byId(db.accounts, k.psychologueIds[0]), admin = acc(db, "ADMIN_YODAN");
     const at = NOW + 2 * H;
     const expected = E.psyRows(db, psy, at, { campaignId: k.id, state: "VALIDE" });
     assert(expected.length > 0, "jeu de données : au moins un rapport envoyé");
     const n = db.log.length;
-    const reps = E.exportReportsBatch(db, psy, k.id, "SALARIE", at);
+    const reps = runBatch(db, psy, k, "SALARIE", at);
     eq(reps.map((x) => x.pseudo).sort(), expected.map((x) => E.byId(db.responses, x.responseId).pseudo).sort(), "mêmes dossiers que la tuile « Rapports envoyés »");
     assert(reps.every((x) => x.version === "SALARIE" && !("commentaire" in x)), "version salarié : jamais le point 4");
-    eq(db.log.length, n + reps.length + 1, "un log par rapport + une synthèse");
-    assert(db.log.slice(n, -1).every((e) => e.action.endsWith(", en lot)")), "mention « en lot »");
-    assert(db.log[db.log.length - 1].target === k.nom && !/P-/.test(db.log[db.log.length - 1].action), "synthèse : campagne et nombre, sans pseudonyme");
-    const reps2 = E.exportReportsBatch(db, psy, k.id, "SALARIE", at);
-    reps2.forEach((x) => { const r = db.responses.find((y) => y.pseudo === x.pseudo); assert(E.interviewHistory(db, psy, r, at).some((e) => e.action.includes("en lot")), `${x.pseudo} : visible dans son historique d'envoi`); });
+    eq(db.log.length, n + 1 + reps.length, "une ligne « lancé » + un log par rapport");
+    assert(db.log[n].target === k.nom && db.log[n].action.includes("lancé") && !/P-/.test(db.log[n].action), "ligne « lancé » : campagne et nombre, sans pseudonyme");
+    assert(db.log.slice(n + 1).every((e) => e.action.endsWith(", en lot)")), "mention « en lot »");
+    reps.forEach((x) => { const r = db.responses.find((y) => y.pseudo === x.pseudo); assert(E.interviewHistory(db, psy, r, at).some((e) => e.action.includes("en lot")), `${x.pseudo} : visible dans son historique d'envoi`); });
     const unit = expected[0].unitId;
-    eq(E.exportReportsBatch(db, admin, k.id, "COMPLET", at, { unitId: unit }).length, expected.filter((x) => x.unitId === unit).length, "filtre région/direction (Admin Yodan)");
-    assert(E.exportReportsBatch(db, psy, k.id, "COMPLET", at).every((x) => "commentaire" in x), "version complète aussi pour le psychologue");
-    eq(E.exportReportsBatch(db, admin, k.id, "SALARIE", at).length, expected.length, "version salarié aussi pour l'Admin Yodan");
+    eq(runBatch(db, admin, k, "COMPLET", at, { unitId: unit }).length, expected.filter((x) => x.unitId === unit).length, "filtre région/direction (Admin Yodan)");
+    assert(runBatch(db, psy, k, "COMPLET", at).every((x) => "commentaire" in x), "version complète aussi pour le psychologue");
+    eq(runBatch(db, admin, k, "SALARIE", at).length, expected.length, "version salarié aussi pour l'Admin Yodan");
+  });
+  test("Lot · chaque rapport est revérifié : dossier d'une autre campagne, brouillon ou campagne non attribuée refusés", (db) => {
+    const k = enCours(db, "C2"), psy = E.byId(db.accounts, k.psychologueIds[0]);
+    const other = db.responses.find((r) => r.campaignId !== k.id && E.avisValidatedAt(r, NOW) != null);
+    if (other) { throws(() => E.batchReport(db, psy, k.id, "COMPLET", other.id, NOW), "dossier d'une autre campagne"); }
+    const draft = E.submitResponse(db, k.id, { ...profile("R1"), email: "lot.brouillon@mail.exemple.test", answers: P.ORANGE }, NOW);
+    E.saveAvis(db, psy, draft.id, { date: E.isoDate(NOW), ...AVIS_OUI }, NOW);
+    throws(() => E.batchReport(db, psy, k.id, "COMPLET", draft.id, NOW), "brouillon (rapport non envoyé)");
+    const foreign = db.campaigns.find((x) => !x.psychologueIds.includes(psy.id));
+    const inForeign = foreign && db.responses.find((r) => r.campaignId === foreign.id);
+    if (inForeign) { throws(() => E.batchReport(db, psy, foreign.id, "COMPLET", inForeign.id, NOW), "campagne non attribuée"); }
+  });
+  test("Lot · annulation à mi-chemin : seuls les rapports déjà servis sont tracés", (db) => {
+    const k = enCours(db, "C2"), psy = E.byId(db.accounts, k.psychologueIds[0]), at = NOW + 2 * H;
+    const plan = E.batchPlan(db, psy, k.id, "COMPLET", at);
+    const n = db.log.length, half = Math.ceil(plan.ids.length / 2);
+    plan.ids.slice(0, half).forEach((id) => E.batchReport(db, psy, k.id, "COMPLET", id, at));
+    eq(db.log.length, n + half, "un log par rapport servi, rien pour les autres");
+  });
+  /** Ajoute des rapports envoyés fictifs (copies d'un dossier validé) pour dépasser 300 ; validés dans l'ordre. */
+  const fillSent = (db, psy, k, count) => {
+    const sent = E.psyRows(db, psy, NOW, { campaignId: k.id, state: "VALIDE" });
+    const r0 = E.byId(db.responses, sent[0].responseId), base = NOW - 10 * D;
+    for (let i = 0; i < count - sent.length; i++) {
+      db.responses.push({ ...r0, id: `RX${i}`, pseudo: `P-LOT${i}`, inviteeId: null, interview: { ...r0.interview, avis: { ...r0.interview.avis, validatedAt: base + i * 60000 } } });
+    }
+  };
+  test("Lot · au-delà de 300 : découpage en lots de 300 au plus, sans recouvrement ni oubli, une ligne « lancé » par lot", (db) => {
+    const k = enCours(db, "C2"), psy = E.byId(db.accounts, k.psychologueIds[0]);
+    eq(E.BATCH_MAX, 300, "300 par lot (décision du 17/12/2026)");
+    eq([E.batchParts(1), E.batchParts(300), E.batchParts(301), E.batchParts(650)], [1, 1, 2, 3], "nombre de lots");
+    fillSent(db, psy, k, 650);
+    const expected = E.psyRows(db, psy, NOW, { campaignId: k.id, state: "VALIDE" }).map((x) => x.responseId).sort();
+    eq(expected.length, 650, "650 rapports envoyés");
+    const n = db.log.length;
+    const plans = [1, 2, 3].map((part) => E.batchPlan(db, psy, k.id, "COMPLET", NOW, { part }));
+    eq(plans.map((p) => p.ids.length), [300, 300, 50], "tailles des lots");
+    eq(plans.map((p) => [p.from, p.to, p.parts, p.total]), [[1, 300, 3, 650], [301, 600, 3, 650], [601, 650, 3, 650]], "bornes affichées");
+    eq(plans.flatMap((p) => p.ids).sort(), expected, "chaque rapport une fois, aucun oubli");
+    eq(db.log.slice(n).map((e) => e.action.match(/lot \d\/\d/)[0]), ["lot 1/3", "lot 2/3", "lot 3/3"], "une ligne « lancé » par lot");
+    throws(() => E.batchPlan(db, psy, k.id, "COMPLET", NOW, { part: 4 }), "lot 4/3 refusé");
+    throws(() => E.batchPlan(db, psy, k.id, "COMPLET", NOW, { part: 0 }), "lot 0 refusé");
+    eq(E.batchPlan(db, psy, k.id, "COMPLET", NOW).part, 1, "sans précision : lot 1");
+  });
+  test("Lot · ordre stable : un rapport envoyé entre deux lots rejoint le dernier ; les lots déjà téléchargés ne changent pas", (db) => {
+    const k = enCours(db, "C2"), psy = E.byId(db.accounts, k.psychologueIds[0]);
+    fillSent(db, psy, k, 600);
+    const lot1 = E.batchPlan(db, psy, k.id, "COMPLET", NOW, { part: 1 }).ids;
+    const r = E.submitResponse(db, k.id, { ...profile("R1"), email: "lot.ordre@mail.exemple.test", answers: P.ORANGE }, NOW - 20 * D);
+    interview(db, r, NOW);
+    eq(E.batchPlan(db, psy, k.id, "COMPLET", NOW, { part: 1 }).ids, lot1, "lot 1 inchangé");
+    const last = E.batchPlan(db, psy, k.id, "COMPLET", NOW, { part: 3 });
+    eq([last.parts, last.ids], [3, [r.id]], "le nouveau rapport forme la fin (lot 3/3)");
+  });
+  test("Lot · durée estimée et temps restant : 0,7 s par rapport, puis rythme observé ; affichage en s puis en min", () => {
+    eq(E.BATCH_SECONDS_PER_REPORT, 0.7, "rythme mesuré dans l'application");
+    eq([E.batchEstimate(1), E.batchEstimate(35), E.batchEstimate(200)], [1, 25, 140], "estimations");
+    eq([E.fmtDuration(1), E.fmtDuration(25), E.fmtDuration(54), E.fmtDuration(58), E.fmtDuration(140)], ["moins de 5 s", "environ 25 s", "environ 55 s", "environ 1 min", "environ 3 min"], "affichage (minutes dès 55 s)");
+    eq(E.batchRemaining(0, 35, 0), 25, "au départ : estimation");
+    eq(E.batchRemaining(10, 35, 10000), 25, "puis rythme réel (1 s par rapport)");
+    eq(E.batchRemaining(35, 35, 30000), 0, "terminé");
   });
   test("Lot · ZIP valide : un fichier par participant, nommé par pseudonyme et version, jamais par nom", (db) => {
     const k = enCours(db, "C2"), psy = E.byId(db.accounts, k.psychologueIds[0]);
-    const reps = E.exportReportsBatch(db, psy, k.id, "SALARIE", NOW + 2 * H);
+    const reps = runBatch(db, psy, k, "SALARIE", NOW + 2 * H);
     const names = reps.map(E.reportFileName);
     eq(new Set(names).size, reps.length, "noms uniques");
     assert(names.every((n) => /^rapport-P-[A-Z0-9]+-salarie\.html$/.test(n)), `format des noms : ${names[0]}`);
@@ -766,11 +828,11 @@ function runTests() {
   test("Lot · refusé hors périmètre (autre campagne, rôle décideur), sans rapport envoyé ou version inconnue", (db) => {
     const k = enCours(db, "C2"), psy = E.byId(db.accounts, k.psychologueIds[0]);
     const foreign = db.campaigns.find((x) => !x.psychologueIds.includes(psy.id));
-    if (foreign) { throws(() => E.exportReportsBatch(db, psy, foreign.id, "COMPLET", NOW), "campagne non attribuée"); }
-    ["VALIDATEUR", "SUP_PRINCIPAL", "ADMIN_MUTUELLE"].forEach((role) => { const x = acc(db, role, "C2"); if (x) { throws(() => E.exportReportsBatch(db, x, k.id, "COMPLET", NOW), role); } });
-    throws(() => E.exportReportsBatch(db, psy, k.id, "AUTRE", NOW), "version inconnue");
+    if (foreign) { throws(() => E.batchPlan(db, psy, foreign.id, "COMPLET", NOW), "campagne non attribuée"); }
+    ["VALIDATEUR", "SUP_PRINCIPAL", "ADMIN_MUTUELLE"].forEach((role) => { const x = acc(db, role, "C2"); if (x) { throws(() => E.batchPlan(db, x, k.id, "COMPLET", NOW), role); } });
+    throws(() => E.batchPlan(db, psy, k.id, "AUTRE", NOW), "version inconnue");
     const n = db.log.length;
-    throws(() => E.exportReportsBatch(db, psy, k.id, "COMPLET", NOW, { unitId: "INEXISTANTE" }), "zéro rapport : refus explicite");
+    throws(() => E.batchPlan(db, psy, k.id, "COMPLET", NOW, { unitId: "INEXISTANTE" }), "zéro rapport : refus explicite");
     eq(db.log.length, n, "un refus ne laisse aucune trace d'export");
   });
   test("Partage · lien 24 h à l'adresse du bilan, e-mail neutre ; nouvel envoi = ancien lien remplacé ; expiré refusé ; chaque ouverture tracée", (db) => {
