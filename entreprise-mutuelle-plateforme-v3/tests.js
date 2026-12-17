@@ -699,6 +699,80 @@ function runTests() {
     assert(E.shareReport(db, admin, r.id, NOW + H).share, "l'Admin Yodan (aussi psychologue) envoie au salarié");
     throws(() => E.shareReport(db, val, r.id, NOW + H), "le médecin-conseil n'envoie pas");
   });
+  /* ---------- Historique d'envoi et téléchargement en lot (17/12/2026) ---------- */
+  test("Historique d'envoi · envois au salarié et exports seulement (ni brouillon, ni validation, ni ouverture), plus récent d'abord, rien d'un autre dossier", (db) => {
+    const k = enCours(db, "C2");
+    const r = E.submitResponse(db, k.id, { ...profile("R1"), email: "histo.envoi@mail.exemple.test", answers: P.ORANGE }, NOW);
+    const r2 = E.submitResponse(db, k.id, { ...profile("R1"), email: "histo.autre@mail.exemple.test", answers: P.ORANGE }, NOW);
+    const psy = psyOf(db, r);
+    E.saveAvis(db, psy, r.id, { date: E.isoDate(NOW), ...AVIS_OUI }, NOW);
+    eq(E.interviewHistory(db, psy, r, NOW), [], "brouillon : historique vide (le brouillon n'est pas un envoi)");
+    E.validateAvis(db, psy, r.id, NOW + H);
+    eq(E.interviewHistory(db, psy, r, NOW + H), [], "validation de l'avis : pas dans l'historique d'envoi");
+    E.exportReport(db, psy, r.id, "COMPLET", NOW + 2 * H);
+    const sh = E.shareReport(db, psy, r.id, NOW + 3 * H);
+    E.openShare(db, r.id, sh.share.id, NOW + 4 * H);
+    interview(db, r2, NOW + H); E.exportReport(db, psy, r2.id, "COMPLET", NOW + 2 * H);
+    const h = E.interviewHistory(db, psy, r, NOW + 5 * H);
+    eq(h.map((e) => e.action.split(" (")[0]), ["Rapport d'entretien envoyé au salarié", "Export PDF du rapport d'entretien"], "2 événements (envoi, export), plus récent d'abord");
+    assert(h.every((e) => e.target === r.pseudo), "uniquement ce dossier");
+    eq(E.interviewHistory(db, psy, r, NOW + 2.5 * H).length, 1, "pas d'événement futur");
+    assert(h.every((e) => e.actorId), "aucune ligne sans auteur (les ouvertures du salarié sont exclues)");
+  });
+  test("Historique d'envoi · visible seulement de qui voit le rapport (psychologue de la campagne, Admin Yodan)", (db) => {
+    const k = enCours(db, "C2");
+    const r = E.submitResponse(db, k.id, { ...profile("R1"), email: "histo.droits@mail.exemple.test", answers: P.ORANGE }, NOW);
+    interview(db, r, NOW + H);
+    E.exportReport(db, psyOf(db, r), r.id, "SALARIE", NOW + H);
+    assert(E.interviewHistory(db, psyOf(db, r), r, NOW + 2 * H).length === 1, "psychologue de la campagne");
+    assert(E.interviewHistory(db, acc(db, "ADMIN_YODAN"), r, NOW + 2 * H).length === 1, "Admin Yodan");
+    const other = db.accounts.find((a) => a.role === "PSYCHOLOGUE" && a.active && !k.psychologueIds.includes(a.id));
+    if (other) { eq(E.interviewHistory(db, other, r, NOW + 2 * H), [], "psychologue d'une autre campagne"); }
+    ["VALIDATEUR", "SUP_SECONDAIRE", "SUP_PRINCIPAL", "ADMIN_MUTUELLE"].forEach((role) => { const x = acc(db, role, "C2"); if (x) { eq(E.interviewHistory(db, x, r, NOW + 2 * H), [], role); } });
+  });
+  test("Lot · seulement les rapports envoyés d'une campagne (et du filtre région), les deux versions pour psychologue et Admin Yodan, chaque rapport tracé « en lot » + une ligne de synthèse", (db) => {
+    const k = enCours(db, "C2"), psy = E.byId(db.accounts, k.psychologueIds[0]), admin = acc(db, "ADMIN_YODAN");
+    const at = NOW + 2 * H;
+    const expected = E.psyRows(db, psy, at, { campaignId: k.id, state: "VALIDE" });
+    assert(expected.length > 0, "jeu de données : au moins un rapport envoyé");
+    const n = db.log.length;
+    const reps = E.exportReportsBatch(db, psy, k.id, "SALARIE", at);
+    eq(reps.map((x) => x.pseudo).sort(), expected.map((x) => E.byId(db.responses, x.responseId).pseudo).sort(), "mêmes dossiers que la tuile « Rapports envoyés »");
+    assert(reps.every((x) => x.version === "SALARIE" && !("commentaire" in x)), "version salarié : jamais le point 4");
+    eq(db.log.length, n + reps.length + 1, "un log par rapport + une synthèse");
+    assert(db.log.slice(n, -1).every((e) => e.action.endsWith(", en lot)")), "mention « en lot »");
+    assert(db.log[db.log.length - 1].target === k.nom && !/P-/.test(db.log[db.log.length - 1].action), "synthèse : campagne et nombre, sans pseudonyme");
+    const reps2 = E.exportReportsBatch(db, psy, k.id, "SALARIE", at);
+    reps2.forEach((x) => { const r = db.responses.find((y) => y.pseudo === x.pseudo); assert(E.interviewHistory(db, psy, r, at).some((e) => e.action.includes("en lot")), `${x.pseudo} : visible dans son historique d'envoi`); });
+    const unit = expected[0].unitId;
+    eq(E.exportReportsBatch(db, admin, k.id, "COMPLET", at, { unitId: unit }).length, expected.filter((x) => x.unitId === unit).length, "filtre région/direction (Admin Yodan)");
+    assert(E.exportReportsBatch(db, psy, k.id, "COMPLET", at).every((x) => "commentaire" in x), "version complète aussi pour le psychologue");
+    eq(E.exportReportsBatch(db, admin, k.id, "SALARIE", at).length, expected.length, "version salarié aussi pour l'Admin Yodan");
+  });
+  test("Lot · ZIP valide : un fichier par participant, nommé par pseudonyme et version, jamais par nom", (db) => {
+    const k = enCours(db, "C2"), psy = E.byId(db.accounts, k.psychologueIds[0]);
+    const reps = E.exportReportsBatch(db, psy, k.id, "SALARIE", NOW + 2 * H);
+    const names = reps.map(E.reportFileName);
+    eq(new Set(names).size, reps.length, "noms uniques");
+    assert(names.every((n) => /^rapport-P-[A-Z0-9]+-salarie\.html$/.test(n)), `format des noms : ${names[0]}`);
+    const persons = reps.map((x) => db.responses.find((y) => y.pseudo === x.pseudo));
+    assert(names.every((n, i) => !n.toLowerCase().includes(persons[i].nom.toLowerCase())), "aucun nom de personne dans les fichiers");
+    const zip = E.zipFiles(reps.map((x) => ({ name: E.reportFileName(x), text: "<p>fictif</p>" })));
+    const v = new DataView(zip.buffer), end = zip.length - 22;
+    eq(v.getUint32(0, true), 0x04034b50, "signature d'en-tête ZIP");
+    eq(v.getUint32(end, true), 0x06054b50, "fin de répertoire central");
+    eq(v.getUint16(end + 10, true), reps.length, "un fichier par rapport");
+  });
+  test("Lot · refusé hors périmètre (autre campagne, rôle décideur), sans rapport envoyé ou version inconnue", (db) => {
+    const k = enCours(db, "C2"), psy = E.byId(db.accounts, k.psychologueIds[0]);
+    const foreign = db.campaigns.find((x) => !x.psychologueIds.includes(psy.id));
+    if (foreign) { throws(() => E.exportReportsBatch(db, psy, foreign.id, "COMPLET", NOW), "campagne non attribuée"); }
+    ["VALIDATEUR", "SUP_PRINCIPAL", "ADMIN_MUTUELLE"].forEach((role) => { const x = acc(db, role, "C2"); if (x) { throws(() => E.exportReportsBatch(db, x, k.id, "COMPLET", NOW), role); } });
+    throws(() => E.exportReportsBatch(db, psy, k.id, "AUTRE", NOW), "version inconnue");
+    const n = db.log.length;
+    throws(() => E.exportReportsBatch(db, psy, k.id, "COMPLET", NOW, { unitId: "INEXISTANTE" }), "zéro rapport : refus explicite");
+    eq(db.log.length, n, "un refus ne laisse aucune trace d'export");
+  });
   test("Partage · lien 24 h à l'adresse du bilan, e-mail neutre ; nouvel envoi = ancien lien remplacé ; expiré refusé ; chaque ouverture tracée", (db) => {
     const k = enCours(db, "C1");
     const r = E.submitResponse(db, k.id, { ...profile("D1"), email: "partage@alpha.exemple.test", answers: P.ROUGE }, NOW);

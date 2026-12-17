@@ -682,13 +682,72 @@
     return rep;
   }
   /** « Extraire » : export PDF d'une version du rapport, après validation, par le psychologue de la campagne ou l'Admin Yodan (tracé). */
-  function exportReport(db, account, responseId, version, now) {
+  function exportReport(db, account, responseId, version, now, batch = false) {
     const r = byId(db.responses, responseId);
     if (!r || !interviewView(db, account, r, now).canSeeReport) { fail("Accès refusé."); }
     if (avisValidatedAt(r, now) == null) { fail("Le rapport s'exporte une fois l'avis validé (« Envoyer le rapport »)."); }
     const rep = buildReport(db, r, version);
-    addLog(db, { at: now, actorId: account.id, clientId: r.clientId, action: `Export PDF du rapport d'entretien (version ${version === "SALARIE" ? "salarié" : "complète"})`, target: r.pseudo });
+    addLog(db, { at: now, actorId: account.id, clientId: r.clientId, action: `Export PDF du rapport d'entretien (version ${version === "SALARIE" ? "salarié" : "complète"}${batch ? ", en lot" : ""})`, target: r.pseudo });
     return rep;
+  }
+  /**
+   * Téléchargement en lot (17/12/2026) : tous les rapports envoyés d'une seule campagne (filtre région/direction facultatif),
+   * dans une version au choix (les deux pour le psychologue comme pour l'Admin Yodan), en ZIP d'un fichier par participant. Mêmes droits que l'extraction unitaire : campagne attribuée (psychologue)
+   * ou toute campagne (Admin Yodan). Chaque rapport est tracé individuellement (« en lot »), plus une ligne de synthèse
+   * par campagne (nombre de rapports, sans pseudonyme).
+   */
+  function exportReportsBatch(db, account, campaignId, version, now, f = {}) {
+    const k = byId(db.campaigns, campaignId);
+    if (!k || !interviewCampaigns(db, account).some((x) => x.id === k.id)) { fail("Accès refusé."); }
+    if (!REPORT_VERSIONS.includes(version)) { fail("Version de rapport inconnue."); }
+    const rows = psyRows(db, account, now, { campaignId: k.id, unitId: f.unitId || "", state: "VALIDE" });
+    if (!rows.length) { fail("Aucun rapport envoyé à télécharger pour cette sélection."); }
+    const reps = rows.map((row) => exportReport(db, account, row.responseId, version, now, true));
+    addLog(db, { at: now, actorId: account.id, clientId: k.clientId, action: `Téléchargement en lot des rapports d'entretien (ZIP, ${reps.length} rapport${reps.length > 1 ? "s" : ""}, version ${version === "SALARIE" ? "salarié" : "complète"})`, target: k.nom });
+    return reps;
+  }
+  /** Nom d'un fichier du ZIP : pseudonyme et version seulement (jamais le nom de la personne). */
+  function reportFileName(rep) { return `rapport-${rep.pseudo}-${rep.version === "SALARIE" ? "salarie" : "complet"}.html`; }
+  /**
+   * Archive ZIP sans compression (méthode « stockée »), sans bibliothèque externe : [{ name, text }] → Uint8Array.
+   * Maquette uniquement ; dans l'application, le ZIP de PDF est produit côté serveur.
+   */
+  function zipFiles(files, date = new Date()) {
+    const enc = new TextEncoder(), crcTable = [];
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) { c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; } crcTable[n] = c >>> 0; }
+    const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) { c = crcTable[(c ^ b[i]) & 0xFF] ^ (c >>> 8); } return (c ^ 0xFFFFFFFF) >>> 0; };
+    const dosTime = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1);
+    const dosDate = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+    const chunks = [], central = []; let offset = 0;
+    const header = (sig, size) => { const b = new DataView(new ArrayBuffer(size)); b.setUint32(0, sig, true); return b; };
+    files.forEach((f) => {
+      const name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+      const h = header(0x04034b50, 30);
+      [[4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, dosTime, 2], [12, dosDate, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, name.length, 2], [28, 0, 2]]
+        .forEach(([o, v, n]) => (n === 2 ? h.setUint16(o, v, true) : h.setUint32(o, v, true)));
+      const c = header(0x02014b50, 46);
+      [[4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, dosTime, 2], [14, dosDate, 2], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, name.length, 2], [42, offset, 4]]
+        .forEach(([o, v, n]) => (n === 2 ? c.setUint16(o, v, true) : c.setUint32(o, v, true)));
+      chunks.push(new Uint8Array(h.buffer), name, data); central.push(new Uint8Array(c.buffer), name);
+      offset += 30 + name.length + data.length;
+    });
+    const size = central.reduce((t, b) => t + b.length, 0), end = header(0x06054b50, 22);
+    end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, size, true); end.setUint32(16, offset, true);
+    const all = [...chunks, ...central, new Uint8Array(end.buffer)], out = new Uint8Array(all.reduce((t, b) => t + b.length, 0));
+    let p = 0; all.forEach((b) => { out.set(b, p); p += b.length; });
+    return out;
+  }
+  /** Actions du journal qui forment l'« Historique d'envoi » d'un entretien (décision du 17/12/2026 : envois et exports seulement). */
+  const SEND_HISTORY_ACTIONS = /^(Export PDF du rapport d'entretien|Rapport d'entretien envoyé au salarié)/;
+  /**
+   * Historique d'envoi d'un entretien (17/12/2026), extrait du journal, le plus concis possible : envois au salarié
+   * et exports PDF (unitaires ou en lot). Pas de génération, d'avis ni d'ouverture (ils restent dans l'Historique général).
+   * Même périmètre que le rapport (canSeeReport) ; aucune donnée de santé. Plus récent d'abord.
+   */
+  function interviewHistory(db, account, r, now) {
+    if (!r || !interviewView(db, account, r, now).canSeeReport) { return []; }
+    return db.log.filter((e) => e.target === r.pseudo && e.clientId === r.clientId && e.at <= now && SEND_HISTORY_ACTIONS.test(e.action))
+      .sort((a, b) => b.at - a.at || Number(b.id.slice(1)) - Number(a.id.slice(1)));
   }
   /** État d'un lien envoyé au salarié : ACTIF | EXPIRE (24 h passées) | REMPLACE (un nouvel envoi l'a annulé). */
   function shareState(s, now) {
@@ -1550,6 +1609,8 @@
         const va = Math.round(Math.min(itw + between(H, 20 * H), now - 0.1 * H));
         r.interview.avis = { ...avisOf(itw), savedAt: Math.min(itw + H / 2, va), validatedAt: va, validatedBy: psy.id };
         addLog(db, { at: va, actorId: psy.id, clientId: r.clientId, action: "Avis du psychologue validé (rapport d'entretien généré)", target: r.pseudo });
+        /* Extraction PDF pour un dossier sur quatre (déterministe : ne consomme pas le tirage, le jeu de données reste identique). */
+        if (Number(r.id.slice(1)) % 4 === 0 && va + H / 4 <= now) { addLog(db, { at: va + H / 4, actorId: psy.id, clientId: r.clientId, action: "Export PDF du rapport d'entretien (version complète)", target: r.pseudo }); }
         /* Envoi au salarié pour une partie des rapports : lien 24 h, ouvert ou non. */
         if (rnd() < 0.35 && now - va > 2 * H) {
           db.seq.share += 1;
@@ -1619,7 +1680,7 @@
   window.EM = {
     D, H, SECTEURS, ROLES, ROLES_BY_TYPE, UNIT_WORD, ZONES, ZONE, SCALES, SECTIONS, N_ITEMS, DIMS, OPTIONS, GROUPS, SEUIL_ANONYMAT, CAMPAIGN_STATUS, INTERVIEW, SCREENS,
     RISQUES, TYPES, URGENCES, CONCORDANCES, ORIENTATIONS, REPORT_VERSIONS, SHARE_HOURS, SHARE_STATE, QUESTIONS, ITEM_SENS, signalNiveaux,
-    buildReport, exportReport, shareReport, shareState, openShare, decisionAvis,
+    buildReport, exportReport, exportReportsBatch, interviewHistory, reportFileName, zipFiles, shareReport, shareState, openShare, decisionAvis,
     latestAt, unitEffectifAt, sumUnitsAt, effectifGap, campaignUnitIds, supCreatesCampaigns,
     scoreBspa, imc, imcCategorie, imcMessage, imcGroupe, theme, contrast,
     day, days, fmtDate, fmtDateTime, isoDate, domainOf, isEmail, isPhone, byId, clientOf, campaignOf, unitOf,

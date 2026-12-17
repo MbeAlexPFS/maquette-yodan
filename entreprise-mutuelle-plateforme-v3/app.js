@@ -307,10 +307,34 @@
     w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Rapport d'entretien ${esc(rep.pseudo)}</title><style>${css}</style></head><body>${reportHtml(rep)}<p class="muted small">Maquette — données fictives.</p></body></html>`);
     w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
   }
-  /** Liste des liens envoyés au salarié : date, état (actif, expiré, remplacé), ouvertures. */
-  function sharesList(shares) {
-    if (!shares.length) { return '<p class="small muted" style="margin:.4rem 0 0">Pas encore envoyé au salarié.</p>'; }
-    return `<ul class="timeline small">${shares.slice().reverse().map((x) => { const st = E.shareState(x, S.now); return `<li>Envoyé le ${E.fmtDateTime(x.at)} <span class="badge ${st === "ACTIF" ? "VERT" : "off"} plain">${E.SHARE_STATE[st]}</span>${st === "ACTIF" ? ` jusqu'au ${E.fmtDateTime(x.expiresAt)}` : ""} · ${x.opens.filter((t) => t <= S.now).length ? `ouvert le ${E.fmtDateTime(x.opens.filter((t) => t <= S.now).slice(-1)[0])}` : "jamais ouvert"}</li>`; }).join("")}</ul>`;
+  /** Rapport autonome (un fichier du ZIP) : même gabarit que l'extraction PDF, prêt à imprimer. */
+  const REPORT_CSS = "body{font-family:Exo,Arial,sans-serif;color:#2F3E4C;max-width:780px;margin:24px auto;padding:0 16px;font-size:14px}h3{font-family:Exo,Arial,sans-serif;font-weight:600;color:#002C4C;font-size:1rem;border-bottom:1px solid #c9d3de;margin:1.1rem 0 .4rem;padding-bottom:.2rem}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #e1e6ec;padding:.3rem .4rem;text-align:left}.num{text-align:right}.report-head{display:flex;justify-content:space-between;gap:1rem;border-bottom:3px solid #296DA8;padding-bottom:.6rem}.small{font-size:.85rem}.muted{color:#576671}dl{display:grid;grid-template-columns:220px 1fr;gap:.4rem .8rem}dt{font-weight:500;color:#576671}dd{margin:0}.prewrap{white-space:pre-wrap}.badge{font-size:.75rem;border:1px solid #c9d3de;border-radius:50px;padding:0 .45rem}.banner{display:none}@media print{body{margin:0}}";
+  const reportDoc = (rep) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Rapport d'entretien ${esc(rep.pseudo)}</title><style>${REPORT_CSS}</style></head><body>${reportHtml(rep)}<p class="muted small">Maquette — données fictives.</p></body></html>`;
+  /** Téléchargement en lot (décision du 17/12/2026) : un ZIP, un fichier par participant, nommé par pseudonyme. */
+  function downloadZip(name, reps) {
+    const blob = new Blob([E.zipFiles(reps.map((rep) => ({ name: E.reportFileName(rep), text: reportDoc(rep) })))], { type: "application/zip" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  /**
+   * Historique d'envoi d'un entretien (17/12/2026), repliable, fermé par défaut : extrait du journal (E.interviewHistory).
+   * Les envois au salarié portent l'état de leur lien (actif, expiré, remplacé). L'ouverture/fermeture est retenue pendant la session.
+   */
+  function sendHistory(r) {
+    const list = E.interviewHistory(S.db, me(), r, S.now);
+    if (!list.length) { return '<p class="small muted" style="margin:.4rem 0 0">Historique d\'envoi : aucun envoi ni export.</p>'; }
+    const shares = r.interview.shares || [];
+    const who = (e) => esc(E.byId(S.db.accounts, e.actorId).nom);
+    const label = (e) => {
+      if (e.action.startsWith("Rapport d'entretien envoyé au salarié")) { const sh = shares.find((x) => x.at === e.at), st = sh && E.shareState(sh, S.now); return `Envoyé au salarié${st ? ` <span class="badge ${st === "ACTIF" ? "VERT" : "off"} plain">${st === "ACTIF" ? "lien actif" : st === "EXPIRE" ? "lien expiré" : "lien remplacé"}</span>` : ""}`; }
+      const m = e.action.match(/version (salarié|complète)(, en lot)?/);
+      return `Export${m && m[2] ? " en lot" : " PDF"}${m ? ` · version ${m[1]}` : ""}`;
+    };
+    const open = (S.ui.sendHist || {})[r.id];
+    return `<details class="send-history" data-send-hist="${r.id}"${open ? " open" : ""}>
+      <summary>Historique d'envoi <span class="badge off plain">${list.length}</span></summary>
+      <ul class="timeline small">${list.map((e) => `<li><span class="nowrap">${E.fmtDateTime(e.at)}</span> · ${label(e)} · <span class="muted">${who(e)}</span></li>`).join("")}</ul></details>`;
   }
 
   /* ================= Page du salarié : lien sécurisé du rapport (v1.6) ================= */
@@ -936,7 +960,7 @@
     const avis = V.avis ? `<h4 style="margin:.6rem 0 .3rem">Avis orienté décision</h4>${avisBlock(V.avis)}` : `<p class="small muted">${st === "VALIDE" ? "" : "L'avis n'existe pour les décideurs qu'une fois validé par le psychologue."}</p>`;
     const report = V.canSeeReport
       ? `<h4 style="margin:.8rem 0 .3rem">Rapport d'entretien <span class="badge off plain">reste chez Yodan</span></h4>${st === "VALIDE"
-        ? `<div class="actions"><button type="button" class="btn sm ghost" data-act="report-preview" data-id="${r.id}" data-version="COMPLET">Voir le rapport</button><button type="button" class="btn sm ghost" data-act="report-export" data-id="${r.id}" data-version="COMPLET">Extraire (PDF)</button></div>${sharesList(V.shares)}`
+        ? `<div class="actions"><button type="button" class="btn sm ghost" data-act="report-preview" data-id="${r.id}" data-version="COMPLET">Voir le rapport</button><button type="button" class="btn sm ghost" data-act="report-export" data-id="${r.id}" data-version="COMPLET">Extraire (PDF)</button></div>${sendHistory(r)}`
         : `<p class="small muted">Généré quand le psychologue envoie son rapport.</p>${a.role === "ADMIN_YODAN" ? `<button type="button" class="btn sm ghost" data-act="nav-itw" data-id="${r.id}">${st === "BROUILLON" ? "Reprendre l'avis" : "Rédiger l'avis"} (onglet Entretiens)</button>` : ""}`}`
       : '<p class="small muted" style="margin-bottom:0">Le rapport d\'entretien (synthèse et orientation du psychologue) reste chez Yodan : il n\'est pas visible ici.</p>';
     return `<section class="card section-card"><h3>Entretien psychologue</h3>${status}${avis}${report}</section>`;
@@ -1067,6 +1091,8 @@
     </div>
     ${admin ? `<p class="small muted" style="margin:-.4rem 0 .8rem">${statusBadge(E.campaignStatus(k, S.now))} ${E.fmtDate(E.day(k.start))} → ${E.fmtDate(E.day(k.end))} · Psychologues : ${k.psychologueIds.length ? esc(k.psychologueIds.map((id) => E.byId(S.db.accounts, id).nom).join(", ")) : '<span class="badge ORANGE">à attribuer</span>'}</p>` : ""}
     <div class="tiles"><div class="tile ORANGE"><div class="v">${count("A_FAIRE")}</div><div class="l">Entretiens à faire${S.ui.pf.unitId ? ` · ${esc(unitName(k.clientId, S.ui.pf.unitId))}` : ""}</div></div><div class="tile"><div class="v">${count("BROUILLON")}</div><div class="l">Avis en cours</div></div><div class="tile VERT"><div class="v">${count("VALIDE")}</div><div class="l">Rapports envoyés</div></div></div>
+    <div class="actions" style="margin:-.2rem 0 .9rem"><button class="btn sm ghost" type="button" data-act="reports-batch" data-id="${k.id}"${count("VALIDE") ? "" : " disabled"}>Télécharger les rapports en lot (${count("VALIDE")})</button>
+      <span class="small muted">${count("VALIDE") ? `Rapports envoyés de cette campagne${S.ui.pf.unitId ? ` · ${esc(unitName(k.clientId, S.ui.pf.unitId))}` : ""}, en ZIP (un fichier par participant).` : "Aucun rapport envoyé pour le moment."}</span></div>
     ${participantsBlock(k, { psy: true })}`;
   }
 
@@ -1105,7 +1131,7 @@
           <button class="btn sm ghost" type="button" data-act="report-share" data-id="${r.id}"${locked ? "" : " disabled"}>Envoyer au participant</button>
           <button class="btn sm ghost" type="button" data-act="report-export" data-id="${r.id}"${locked ? "" : " disabled"}>Extraire (PDF)</button></div>
         <p class="hint" style="margin:.4rem 0 0">${locked ? "« Envoyer au participant » : au salarié lui-même, à l'adresse de son bilan, toujours en version salarié, par un lien valable 24 h protégé par un code." : "Aperçu possible dès maintenant ; envoi et extraction après « Envoyer le rapport »."}</p>
-        ${sharesList(V.shares)}</section>`;
+        ${sendHistory(r)}</section>`;
     /* 2- Avis orienté décision (inchangé) ; le commentaire est le point 4 du rapport complet */
     const decision = `<section class="card section-card"><h3>2- Avis orienté décision</h3>
         <p class="small muted" style="margin-top:0">Seule cette couche sort de Yodan, en champs fermés, vers les décideurs (sans la synthèse ni l'orientation).</p>
@@ -1210,6 +1236,22 @@
       const r = E.byId(S.db.responses, el.dataset.id), version = el.dataset.version || S.ui.itw.version || "COMPLET";
       const rep = attempt(() => E.exportReport(S.db, me(), r.id, version, S.now));
       if (rep) { printReport(rep); }
+      render();
+    },
+    /* Téléchargement en lot (17/12/2026) : choix de la version, puis un seul PDF ; chaque rapport est tracé. */
+    "reports-batch"(el) {
+      const k = camp(el.dataset.id), n = E.psyRows(S.db, me(), S.now, { campaignId: k.id, unitId: S.ui.pf.unitId || "", state: "VALIDE" }).length;
+      openModal(`<h2>Télécharger les rapports en lot</h2>
+        <p><strong>${plural(n, "rapport")} envoyé${n > 1 ? "s" : ""}</strong> · ${esc(client(k.clientId).nom)} · ${esc(k.nom)}${S.ui.pf.unitId ? ` · ${esc(unitName(k.clientId, S.ui.pf.unitId))}` : ""}. Les entretiens à faire ou en brouillon ne sont pas inclus.</p>
+        <fieldset class="field"><legend>Version</legend><div class="choices">${E.REPORT_VERSIONS.map((x) => `<label><input type="radio" name="batchVersion" value="${x}"${x === "COMPLET" ? " checked" : ""}> ${x === "COMPLET" ? "Complète (avec le commentaire au décideur)" : "Salarié (sans le point 4)"}</label>`).join("")}</div></fieldset>
+        <p class="small muted">Un fichier ZIP, un rapport par participant, nommé par identifiant (P-XXXXX), jamais par nom. Chaque rapport téléchargé est inscrit dans son historique d'envoi.</p>
+        <div class="form-actions"><button type="button" class="btn ghost" data-act="modal-close">Annuler</button><button type="button" class="btn" data-act="reports-batch-ok" data-id="${k.id}">Télécharger (ZIP)</button></div>`);
+    },
+    "reports-batch-ok"(el) {
+      const k = camp(el.dataset.id), version = ($('input[name="batchVersion"]:checked') || {}).value || "COMPLET";
+      const reps = attempt(() => E.exportReportsBatch(S.db, me(), k.id, version, S.now, { unitId: S.ui.pf.unitId || "" }));
+      closeModal();
+      if (reps) { downloadZip(`rapports-entretien-${k.id}-${E.isoDate(S.now)}-${version === "SALARIE" ? "salarie" : "complet"}.zip`, reps); toast(`${plural(reps.length, "rapport")} dans le ZIP (version ${version === "SALARIE" ? "salarié" : "complète"}).`); }
       render();
     },
     "report-share"(el) {
@@ -1586,6 +1628,7 @@
       if (el.matches("[data-import-units]")) { return readText(el, (t) => { readClientForm(el.form); const d = S.ui.cf, add = E.unitRowsFromText(t, d.id ? client(d.id).type : d.type); Object.assign(d, { unitRows: appendRows(d.unitRows, add), unitsMsg: { kind: "", html: `${plural(add.length, "ligne importée", "lignes importées")} dans le tableau : relisez-les puis cliquez « Enregistrer ».` } }); render(); }); }
       if (el.matches("[data-import-list]")) { return readText(el, (t) => { readCampaignForm(el.form); const d = S.ui.kd, add = E.inviteeRowsFromText(t); Object.assign(d, { inviteeRows: appendRows(d.inviteeRows, add), checked: false, importMsg: { kind: "", html: `${plural(add.length, "ligne importée", "lignes importées")} dans le tableau : relisez-les puis cliquez « Enregistrer la liste ».` } }); render(); }); }
     });
+    document.addEventListener("toggle", (e) => { const id = e.target.dataset && e.target.dataset.sendHist; if (id) { S.ui.sendHist = { ...(S.ui.sendHist || {}), [id]: e.target.open }; } }, true);
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && S.modal) { closeModal(); }
       /* Tableau CRUD (v1.8) : Entrée dans une cellule ne soumet pas tout le formulaire (création de campagne / client). */

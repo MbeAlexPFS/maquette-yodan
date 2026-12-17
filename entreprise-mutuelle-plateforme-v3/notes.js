@@ -239,6 +239,9 @@ window.EM_NOTES = {
       "v1.6 — Filtre « Direction / Région » (directions de la campagne, affiché s'il y en a plusieurs). Les compteurs suivent le filtre.",
       "07/12/2026 — Admin Yodan : nouvel onglet « Entretiens », même écran pour toutes les campagnes. Filtre Client (clients actifs, « Tous »), puis Campagne (une à la fois, préfixée du client si « Tous »). Par défaut : la première campagne avec des entretiens à faire.",
       "07/12/2026 — Colonne « Rédigé par » (Admin Yodan) : on voit si l'avis vient du psychologue ou de l'Admin Yodan. Les campagnes sans psychologue sont aussi proposées.",
+      "17/12/2026 — « Télécharger les rapports en lot (N) » sous les compteurs : tous les rapports envoyés de la campagne choisie (et de la direction / région filtrée), N = tuile « Rapports envoyés ». Bouton grisé s'il n'y a aucun rapport envoyé.",
+      "Décidé le 17/12/2026 : lot en ZIP, un fichier par participant, nommé par identifiant (rapport-P-XXXXX-salarie / -complet), jamais par nom ; lot limité à une campagne ; les deux versions (complète, salarié) sont proposées au psychologue comme à l'Admin Yodan. Maquette : chaque fichier du ZIP est un rapport HTML prêt à imprimer ; dans l'application, ce seront des PDF générés par le serveur.",
+      "17/12/2026 — Traçabilité du lot : une ligne par rapport (« Export PDF … , en lot », visible dans l'historique d'envoi du dossier) et une ligne de synthèse par campagne (nombre de rapports, sans pseudonyme).",
     ],
     questions: [
       "Filtre Client : proposer aussi les clients désactivés (dossiers encore à traiter) ?",
@@ -261,6 +264,8 @@ window.EM_NOTES = {
       "Décidé le 24/11/2026 : un avis validé ne se corrige jamais.",
       "Décidé le 05/12/2026 : orientation et recommandation restent libres (pas de blocage croisé) ; seul le psychologue envoie le rapport au salarié (étendu à l'Admin Yodan le 07/12/2026).",
       "Décidé le 05/12/2026 (option A) : en brouillon, seulement l'aperçu à l'écran ; « Extraire » et « Envoyer au participant » uniquement après « Envoyer le rapport », pour qu'une seule version officielle circule.",
+      "17/12/2026 — « Historique d'envoi » sous le rapport, repliable (fermé par défaut, nombre de lignes dans le titre). Extrait du journal et volontairement concis (décision du 17/12/2026) : seulement les envois au salarié (avec l'état du lien) et les exports (PDF ou en lot), une ligne chacun : date · action · auteur. Ni génération, ni avis, ni ouverture du lien : ils restent dans l'Historique général. Remplace l'ancienne liste des liens envoyés. Même bloc dans la fiche du dossier (Admin Yodan).",
+      "17/12/2026 — Visible seulement par qui voit le rapport (psychologue de la campagne, Admin Yodan) ; jamais par les décideurs. Il ne contient aucune donnée de santé, comme le journal.",
     ],
     questions: [
       "07/12/2026 — L'Admin Yodan peut reprendre le brouillon d'un psychologue (il en devient l'auteur) : OK, ou seulement les dossiers « à faire » ?",
