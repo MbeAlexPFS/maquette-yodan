@@ -7,12 +7,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Exo:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=3.9.3">
+  <link rel="stylesheet" href="styles.css?v=3.10.1">
 </head>
 <body>
   <div class="mock-banner" role="note">Maquette — données fictives</div>
   <header class="mock-bar">
-    <div class="mock-title">Plateforme Entreprise &amp; Mutuelle<span>maquette v1.11 : numéro d'assuré (Mutuelle / Assurance) au questionnaire général, format libre ; filtre « N° d'assuré » dans Participants, Entretiens et Validation (19/12/2026) · v1.10 : historique d'envoi déroulable sur chaque entretien, téléchargement des rapports en lot en ZIP avec barre de progression et durée estimée (17/12/2026) · v1.9.1 : une page participant par client (Région/entreprise pour Mutuelle / Assurance) · v1.9 : « Région/entreprise » (Mutuelle / Assurance), e-mail pro facultatif par région/entreprise, titulaire du compte en premier participant, psychologues facultatifs, onglet Équipe Yodan : alignement sur l'application (14/12/2026) · v1.8 : listes en tableau (directions : nom + effectif ; participants sans direction), jauges A à D avec seuils et score moyen ; signaux d'alerte en carte à part, en nombres de bilans (10/12/2026) · v1.7 : jauges graduées par seuils (09/12/2026) · v1.6 : rapport psychologue généré, campagnes ciblées, signaux par question (05/12/2026) · entretiens Admin Yodan, réouverture de campagne (07/12/2026)</span></div>
+    <div class="mock-title">Plateforme Entreprise &amp; Mutuelle<span id="version-label">maquette v1.11 · 19/12/2026</span></div>
     <label class="mock-field"><span>Rôle / compte</span><select id="role-select"></select></label>
     <div class="mock-field mock-time">
       <span>Date simulée</span>
@@ -25,6 +25,7 @@
       <button type="button" data-device="pc" class="on" aria-pressed="true">PC</button>
       <button type="button" data-device="mobile" aria-pressed="false">Mobile</button>
     </div>
+    <button type="button" class="versions-toggle" id="versions-toggle" aria-haspopup="dialog">Notes de version</button>
     <button type="button" class="notes-toggle" id="notes-toggle" aria-pressed="true">Notes UX</button>
   </header>
 
@@ -47,7 +48,8 @@
   <script src="data.js?v=3.9.0"></script>
   <script src="notes.js?v=3.9.0"></script>
   <script src="app.js?v=3.9.0"></script>
-  <script src="tests.js?v=3.9.0"></script>
+  <script src="versions.js?v=1.0.0"></script>
+  <script src="tests.js?v=3.9.1"></script>
   <script>window.APP.boot();</script>
   <script src="mock-bar.js?v=1.0.1"></script>
 </body>

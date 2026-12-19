@@ -28,6 +28,12 @@ design/
 4. À chaque modification de l'annuaire, incrémenter le `?v=` des assets concernés dans `index.html` (section 10 du parent) ; idem pour les assets d'une maquette.
 5. Mettre à jour `maj` quand une maquette évolue de façon visible.
 
+## Barre de maquette : sous-titre et notes de version
+- Le sous-titre de la barre (`.mock-title span`) résume la version en cours. Tant qu'il fait **120 caractères au plus** (texte visible, sans balises), il reste tel quel dans la barre.
+- **Au-delà de 120 caractères**, on le remplace par un bouton **« Notes de version »** : le sous-titre ne garde que « maquette vX.Y · JJ/MM/AAAA » et l'historique s'ouvre dans une fenêtre (`<dialog>`), la version la plus récente en tête, quelques puces courtes par version.
+- Modèle à copier : `entreprise-mutuelle-plateforme-v3/versions.js` (données + fenêtre, autonome) et ses styles `.versions-*` dans `styles.css`. Dans `index.html` : `<span id="version-label">` dans `.mock-title`, bouton `#versions-toggle` à côté de « Notes UX », script `versions.js?v=` chargé avant `tests.js`.
+- Une nouvelle version = une entrée ajoutée **en tête** de `EM_VERSIONS` ; le sous-titre se met à jour seul.
+
 ## Publication
 - Commit et push uniquement sur demande ; message de commit explicite (ex. « Ajoute la maquette lonaci-parcours-resultat »).
 - Avant de pousser : vérifier qu'aucun fichier ne contient de donnée réelle, de secret ou de capture (`browser-test` reste hors de ce dépôt).

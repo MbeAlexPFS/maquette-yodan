@@ -49,6 +49,21 @@ code { font-size: .85em; background: #eef2f6; padding: 0 .3em; border-radius: 4p
 .device-switch button.on { background: #fff; color: #10202a; font-weight: 700; }
 .notes-toggle { padding: .35rem .8rem; font-size: .85rem; }
 .notes-toggle[aria-pressed="true"] { background: #fff; color: #10202a; font-weight: 700; }
+/* Notes de version (19/12/2026) : bouton de la barre + fenêtre <dialog> (remplace le long sous-titre). */
+.versions-toggle { border: 1px solid rgba(255,255,255,.4); background: none; color: #fff; padding: .35rem .8rem; border-radius: 4px; cursor: pointer; font-size: .85rem; }
+.versions-toggle:hover, .mock-time button:hover, .notes-toggle:hover { border-color: #fff; }
+.versions-dialog { border: 0; border-radius: 10px; padding: 0; width: calc(100% - 2rem); max-width: 620px; max-height: 85vh; overflow: auto; color: var(--y-text); background: #fff; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+.versions-dialog::backdrop { background: rgba(4, 20, 34, .45); }
+.versions-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem 1.2rem .6rem; background: #fff; border-bottom: 1px solid var(--border); }
+.versions-head h2 { margin: 0; }
+.versions-close { border: 0; background: none; font-size: 1.6rem; line-height: 1; cursor: pointer; color: var(--y-muted); padding: 0 .3rem; }
+.versions-close:hover { color: var(--y-title); }
+.versions-list { list-style: none; margin: 0; padding: .2rem 1.2rem 1rem; }
+.versions-list > li { padding: .7rem 0; border-bottom: 1px solid #eef1f5; }
+.versions-list > li:last-child { border-bottom: 0; }
+.versions-list h3 { margin: 0 0 .25rem; font-family: Exo, Arial, sans-serif; font-weight: 700; font-size: 1rem; letter-spacing: 0; }
+.versions-list h3 span { font-weight: 400; font-size: .8rem; color: var(--y-muted); margin-left: .4rem; }
+.versions-list ul { margin: 0; padding-left: 1.1rem; font-size: .9rem; }
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); min-height: calc(100vh - 90px); }
 .layout.with-notes { grid-template-columns: minmax(0, 1fr) 370px; }
@@ -331,7 +346,7 @@ table.rt { width: 100%; border-collapse: collapse; font-size: .87rem; background
 
 /* ---------- Impression (export PDF du détail) ---------- */
 @media print {
-  .mock-banner, .mock-bar, .notes, .mailbox, .topbar, .no-print, .modal-root { display: none !important; }
+  .mock-banner, .mock-bar, .notes, .mailbox, .topbar, .no-print, .modal-root, .versions-dialog { display: none !important; }
   .layout, .layout.with-notes { display: block; }
   #stage { padding: 0; }
   .app { box-shadow: none; border: 0 !important; max-width: none !important; background: #fff; }

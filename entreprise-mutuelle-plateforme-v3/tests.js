@@ -1339,6 +1339,19 @@ function runTests() {
     eq(r.unitId, "O1", "bilan enregistré dans Sigma");
     throws(() => E.submitResponse(db, k.id, { ...profile("O1"), email: "autre@mail.exemple.test", answers: P.VERT }, NOW), "bilan refusé : Sigma hors domaine");
   });
+  /* ---------- Notes de version (19/12/2026) ---------- */
+  test("Notes de version · barre de maquette courte ; la fenêtre liste les versions, la plus récente en tête et reprise dans la barre", () => {
+    const V = window.EM_VERSIONS, label = document.getElementById("version-label"), dlg = document.querySelector(".versions-dialog");
+    assert(V && V.length && dlg, "notes de version chargées");
+    assert(label.textContent.includes(V[0].version) && label.textContent.includes(V[0].date), "sous-titre = dernière version");
+    assert(document.querySelector(".mock-title").textContent.length < 80, "titre de la barre court");
+    const toD = (s) => s.split("/").reverse().join("");
+    V.forEach((x, i) => { assert(x.items.length, `${x.version} : aucune note`); if (i) { assert(toD(V[i - 1].date) >= toD(x.date), `${x.version} : ordre chronologique inversé attendu`); } });
+    eq(new Set(V.map((x) => x.version)).size, V.length, "versions uniques");
+    eq(dlg.querySelectorAll(".versions-list > li").length, V.length, "une entrée par version dans la fenêtre");
+    document.getElementById("versions-toggle").click(); assert(dlg.open, "le bouton ouvre la fenêtre");
+    dlg.querySelector(".versions-close").click(); assert(!dlg.open, "« × » ferme la fenêtre");
+  });
   /* ---------- Numéro d'assuré (v1.11, 19/12/2026) ---------- */
   test("Numéro d'assuré · Mutuelle / Assurance : obligatoire, format libre (lettres, chiffres, espace - / .), 30 caractères au plus", (db) => {
     const k = enCours(db, "C2"), email = "assure@mail.exemple.test";
