@@ -20,6 +20,7 @@ window.EM_NOTES = {
   participant: {
     titre: "Parcours participant (lien ou QR code)",
     choix: [
+      "v1.11 (19/12/2026) — Numéro d'assuré au questionnaire général, pour les clients Mutuelle / Assurance seulement (essayez Mutuelle Beta ou Assurance Omega ; Alpha ne le demande pas). Obligatoire, sans format imposé pour l'instant : lettres et chiffres, avec espace, tiret, point ou barre oblique tolérés, 30 caractères au plus. Enregistré tel que saisi (sans les espaces autour).",
       "v1.9 (14/12/2026) — E-mail pro par région/entreprise (Mutuelle / Assurance) : l'adresse est acceptée si au moins une région/entreprise de la campagne accepte son domaine (le sien, sinon celui du client, sinon aucun contrôle). Au questionnaire, seules ces régions/entreprises sont proposées ; s'il n'en reste qu'une, elle est déduite de l'adresse (lecture seule). Essai : Assurance Omega, « Sigma BTP » exige @sigma.exemple.test, « Tau Distribution » @tau.exemple.test, « Upsilon Conseil » est ouverte.",
       "v1.9.1 (14/12/2026) — Une page participant par client dans le sélecteur (Alpha Industries, Mutuelle Beta, Assurance Omega). Pour un client Mutuelle / Assurance, le champ reste « Région/entreprise ».",
       "Aux couleurs du client (thème + logo), sans compte. Étapes : e-mail → code OTP → consentement → questionnaire général → test BSPA (5 pages) → résultat.",
@@ -37,6 +38,8 @@ window.EM_NOTES = {
       "Mutuelle : les adhérents ont rarement une adresse @mutuelle. Confirme-t-on « pas d'e-mail pro = ouvert à tous » pour les mutuelles ?",
       "Libellé « Ancienneté dans l'entreprise » pour les adhérents d'une mutuelle : à adapter ?",
       "Numéro d'urgence (SAMU 185) à confirmer par Yodan.",
+      "v1.11 — Numéro d'assuré : obligatoire dans la maquette (la mutuelle en a besoin pour la prise en charge). Le rend-on facultatif pour un adhérent qui ne le connaît pas (ex. « Je ne le connais pas ») ? Et dès qu'un format sera connu (ex. « MB- » + 6 chiffres), le contrôle-t-on par client ?",
+      "v1.11 — Finalité du numéro d'assuré à inscrire au registre et dans l'information du participant : retrouver l'adhérent dans les listes de Yodan et faire le lien avec la mutuelle pour la prise en charge. C'est une donnée identifiante : elle reste côté identité (comme nom, e-mail, téléphone), jamais dans le rapport ni dans les statistiques.",
       "3e consentement pour les Entreprises : la maquette ne l'affiche que pour les Mutuelles (pour une Entreprise, l'avis reste chez Yodan, qui décide). À confirmer.",
       "La matrice de visibilité de la spec v1.5 indique « le participant voit son avis ». Le lui montre-t-on (et comment : lien sécurisé + code), ou seulement le résultat du test, comme ici ?",
     ],
@@ -147,6 +150,7 @@ window.EM_NOTES = {
       "Statut : Sans réponse ou niveau de risque avec score global (sur 10). Colonne « Entretien » (à faire / rapport en cours / avis validé) pour tous ceux qui ont répondu, verts compris : elle remplace l'ancien statut de suivi « À appeler / Clos ».",
       "« Relancer par e-mail » seulement pour les personnes sans réponse, sans limite ; la date de dernière relance s'affiche.",
       "Export tableur de la liste filtrée (CSV).",
+      "v1.11 (19/12/2026) — Client Mutuelle / Assurance : colonne et filtre « N° d'assuré » (aussi dans l'export). Recherche partielle, sans tenir compte des majuscules, espaces, tirets, points ni barres obliques (« mb 4821 » trouve « MB-482193 »). Les personnes « Sans réponse » n'ont pas de numéro (il est saisi au questionnaire) : elles disparaissent dès qu'on filtre. Rien pour un client Entreprise.",
     ],
     questions: ["Relance réservée aux « Sans réponse » : OK ?"],
   },
@@ -199,12 +203,15 @@ window.EM_NOTES = {
       "Mutuelle : médecin-conseil (niveau 1) puis superviseur secondaire (niveau 2), comme en v1.4 : décision du niveau 1 appliquée à l'échéance, le niveau 2 peut l'annuler ou décider à sa place tant que le délai court.",
       "Médecin-conseil et superviseur secondaire voient aussi, 30 jours, les dossiers de leurs régions décidés par Yodan (sans bouton).",
       "Utilisez « +1 jour » dans la barre de maquette pour voir les délais s'écouler.",
+      "v1.11 (19/12/2026) — Admin Yodan : filtre « N° d'assuré » (même recherche partielle que les autres listes) et numéro affiché sous l'identifiant. Proposé quand le filtre Client est « Tous » ou un client Mutuelle / Assurance ; masqué pour un client Entreprise.",
+      "v1.11 — Médecin-conseil et superviseur secondaire : ni filtre ni numéro d'assuré. Leurs dossiers restent sous pseudonyme ; le filtre est aussi ignoré côté « serveur » (fonction validationQueue) s'il est envoyé de force.",
     ],
     questions: [
       "Décision de l'Admin Yodan sur une Mutuelle : immédiate et définitive, même pendant le délai (le niveau 2 ne peut plus l'annuler). OK ?",
       "Le médecin-conseil peut-il modifier sa propre décision pendant le délai ? Maquette : non, seul le superviseur secondaire peut revenir dessus.",
       "La recommandation du psychologue est un intrant : le décideur peut décider l'inverse. Doit-il alors justifier (motif obligatoire) ?",
       "Le journal indique « décision enregistrée » sans la valeur Oui/Non (elle reste dans le dossier). OK ?",
+      "v1.11 — Le médecin-conseil doit-il pouvoir chercher un dossier par numéro d'assuré ? La maquette dit non : le numéro identifie l'adhérent auprès de sa mutuelle, et ses dossiers sont aujourd'hui sous pseudonyme. Options : (A) non, comme ici (le plus protecteur) ; (B) oui, recherche exacte seulement, sans afficher le numéro dans la liste ; (C) oui, avec le numéro affiché, ce qui lève le pseudonymat côté mutuelle (à acter dans l'AIPD et le consentement « transmission de l'avis »). À trancher.",
     ],
   },
   psychologues: {
@@ -249,6 +256,7 @@ window.EM_NOTES = {
       "17/12/2026 — Stockage pendant la génération : uniquement la mémoire vive de l'onglet (jamais localStorage, sessionStorage ni IndexedDB), vidée dès que le ZIP est enregistré ou le lot arrêté. La seule copie durable est le ZIP dans le dossier Téléchargements de l'utilisateur.",
       "Décidé le 17/12/2026 : annulation ou erreur = aucun fichier enregistré (pas de ZIP partiel) ; la fenêtre indique combien de rapports avaient déjà été générés (ils restent tracés, car ils ont bien été envoyés au poste).",
       "17/12/2026 — Traçabilité du lot : une ligne « lancé » au départ (campagne, nombre, version ; sans pseudonyme), puis une ligne par rapport au moment où il est servi (« Export PDF … , en lot », visible dans l'historique d'envoi du dossier). Chaque rapport est revérifié par le serveur (campagne, rapport envoyé, droits) : la liste envoyée par le navigateur n'est pas digne de confiance.",
+      "v1.11 (19/12/2026) — Campagne d'un client Mutuelle / Assurance : colonne et filtre « N° d'assuré », comme dans l'onglet Participants de l'Admin Yodan (recherche partielle, sans tenir compte des majuscules ni des séparateurs). Les compteurs restent ceux de la campagne (comme pour les filtres Nom ou E-mail).",
       "Maquette : la génération est simulée au rythme de 0,7 s par rapport (± 30 %). Pour une démo courte, choisissez une campagne avec peu de rapports envoyés ou un filtre de direction.",
     ],
     questions: [
@@ -302,6 +310,7 @@ window.EM_NOTES = {
     ],
     questions: [
       "Mutuelle, cas rouge : le tableau du § 5.3 indique « prise en charge automatique à la fin du délai ». La maquette applique cette lecture (statut « automatique dans X jours »). Ou faut-il une prise en charge immédiate comme pour les Entreprises ?",
+      "v1.11 — Le filtre « N° d'assuré » a été ajouté aux listes Participants, Entretiens et Validation. L'ajoute-t-on aussi ici (et dans l'export des prises en charge) ?",
     ],
   },
   history: {

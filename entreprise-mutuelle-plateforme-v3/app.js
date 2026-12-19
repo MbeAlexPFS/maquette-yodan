@@ -451,6 +451,7 @@
       <label class="field"><span>Prénom <span class="req">*</span></span><input type="text" name="prenom" value="${esc(p.prenom)}" autocomplete="given-name"></label>
       <label class="field full"><span>E-mail</span><input type="email" value="${esc(email)}" readonly><span class="hint">Saisi à l'étape Identité : non modifiable ici.</span></label>
       <label class="field"><span>Téléphone <span class="req">*</span></span><input type="tel" name="tel" value="${esc(p.tel)}" autocomplete="tel"><span class="hint">Pour l'entretien avec un psychologue, proposé à tous.</span></label>
+      ${c.type === "M" ? `<label class="field"><span>Numéro d'assuré <span class="req">*</span></span><input type="text" name="numeroAssure" value="${esc(p.numeroAssure || "")}" maxlength="${E.ASSURE_MAX}" autocomplete="off" spellcheck="false" autocapitalize="characters"><span class="hint">Tel qu'il figure sur votre carte d'adhérent ou d'assuré (lettres et chiffres).</span></label>` : ""}
       ${unitField}
       ${sel("genre", "Genre", E.OPTIONS.genre, p.genre)}
       ${sel("age", "Tranche d'âge", E.OPTIONS.age, p.age)}
@@ -927,7 +928,9 @@
     const author = psy && me().role === "ADMIN_YODAN"; // colonne « Rédigé par » (onglet Entretiens de l'Admin Yodan)
     const authorOf = (r) => { const av = E.byId(S.db.responses, r.responseId).interview.avis; const x = av && av.savedAt <= S.now ? E.byId(S.db.accounts, av.by) : null; return x ? `${esc(x.nom)}<br><span class="small muted">${esc(E.ROLES[x.role])}</span>` : "—"; };
     const q = (s) => String(s || "").toLowerCase();
+    const mut = c.type === "M"; // v1.11 : numéro d'assuré (colonne + filtre) pour les clients Mutuelle / Assurance
     const rows = all.filter((r) => (!f.nom || q(r.nom).includes(q(f.nom))) && (!f.email || q(r.email).includes(q(f.email))) && (!f.tel || r.tel.replace(/\s/g, "").includes(String(f.tel).replace(/\s/g, "")))
+      && (!mut || E.matchAssure(r.numeroAssure, f.assure))
       && (!f.statut || r.statut === f.statut) && (!f.zone || r.zone === f.zone) && (!f.entretien || r.entretien === f.entretien) && (!f.unitId || r.unitId === f.unitId));
     const kUnits = E.campaignUnitIds(S.db, k), W = E.UNIT_WORD[c.type];
     S.ui.lastParticipantRows = rows;
@@ -935,6 +938,7 @@
       <label class="field"><span>Nom</span><input type="text" data-filter="pf.nom" value="${esc(f.nom || "")}"></label>
       <label class="field"><span>E-mail</span><input type="text" data-filter="pf.email" value="${esc(f.email || "")}"></label>
       <label class="field"><span>Téléphone</span><input type="text" data-filter="pf.tel" value="${esc(f.tel || "")}"></label>
+      ${mut ? `<label class="field"><span>N° d'assuré</span><input type="text" data-filter="pf.assure" value="${esc(f.assure || "")}" autocomplete="off" spellcheck="false"></label>` : ""}
       ${kUnits.length > 1 ? `<label class="field"><span>${W.One}</span><select data-filter="pf.unitId"><option value="">Toutes</option>${kUnits.map((u) => opt(u, unitName(c.id, u), f.unitId)).join("")}</select></label>` : ""}
       <label class="field"><span>Statut</span><select data-filter="pf.statut"><option value="">Tous</option>${[...(psy ? [] : ["Sans réponse"]), "Risque faible", "Risque modéré", "Risque critique"].map((s) => opt(s, s, f.statut)).join("")}</select></label>
       <label class="field"><span>Couleur</span><select data-filter="pf.zone"><option value="">Toutes</option>${E.ZONES.map((z) => opt(z, E.ZONE[z].couleur, f.zone)).join("")}</select></label>
@@ -942,15 +946,15 @@
       ${psy ? "" : `<div class="grow"><button class="btn ghost" type="button" data-act="parts-export" data-id="${k.id}">Exporter (tableur)</button></div>`}
     </div>
     <p class="count">${rows.length} sur ${plural(all.length, "participant")}${psy ? ` ayant répondu` : ""}</p>
-    <div class="table-wrap"><table class="rt"><thead><tr><th>Nom</th><th>E-mail</th><th>Téléphone</th><th>${E.UNIT_WORD[c.type].One}</th><th>Statut</th><th>Couleur</th><th>Entretien</th>${author ? "<th>Rédigé par</th>" : ""}<th>Dernière relance</th><th>Actions</th></tr></thead><tbody>
-    ${rows.length ? rows.slice(0, 150).map((r) => `<tr>${td("Nom", `${esc(r.nom)}${r.horsListe ? ' <span class="badge plain info">hors liste</span>' : ""}`)}${td("E-mail", esc(r.email))}${td("Téléphone", `<span class="nowrap">${esc(r.tel)}</span>`)}${td(E.UNIT_WORD[c.type].One, esc(unitName(c.id, r.unitId)))}
+    <div class="table-wrap"><table class="rt"><thead><tr><th>Nom</th><th>E-mail</th><th>Téléphone</th>${mut ? "<th>N° d'assuré</th>" : ""}<th>${E.UNIT_WORD[c.type].One}</th><th>Statut</th><th>Couleur</th><th>Entretien</th>${author ? "<th>Rédigé par</th>" : ""}<th>Dernière relance</th><th>Actions</th></tr></thead><tbody>
+    ${rows.length ? rows.slice(0, 150).map((r) => `<tr>${td("Nom", `${esc(r.nom)}${r.horsListe ? ' <span class="badge plain info">hors liste</span>' : ""}`)}${td("E-mail", esc(r.email))}${td("Téléphone", `<span class="nowrap">${esc(r.tel)}</span>`)}${mut ? td("N° d'assuré", r.numeroAssure ? `<span class="nowrap">${esc(r.numeroAssure)}</span>` : '<span class="muted">—</span>') : ""}${td(E.UNIT_WORD[c.type].One, esc(unitName(c.id, r.unitId)))}
       ${td("Statut", r.zone ? `${esc(r.statut)} <span class="muted small">· score ${r.scoreGlobal}/10</span>` : '<span class="muted">Sans réponse</span>')}
       ${td("Couleur", r.zone ? zoneBadge(r.zone, E.ZONE[r.zone].couleur) : "—")}
       ${td("Entretien", r.entretien ? itwBadge(r.entretien) : "—")}
       ${author ? td("Rédigé par", authorOf(r)) : ""}
       ${td("Dernière relance", r.lastReminder ? E.fmtDate(r.lastReminder) : "—")}
       ${td("Actions", `<div class="actions">${psy ? `<button class="btn sm${r.entretien === "VALIDE" ? " ghost" : ""}" type="button" data-act="nav-itw" data-id="${r.responseId}">${r.entretien === "VALIDE" ? "Consulter" : r.entretien === "BROUILLON" ? "Reprendre" : "Ouvrir"}</button>` : r.responseId ? `<button class="btn sm ghost" type="button" data-act="detail" data-id="${r.responseId}" data-from="campaign">Voir le détail</button>` : `<button class="btn sm ghost" type="button" data-act="remind" data-id="${r.inviteeId}">Relancer par e-mail</button>`}</div>`)}</tr>`).join("")
-      : `<tr class="empty"><td colspan="${author ? 10 : 9}">Aucun participant ne correspond aux filtres.</td></tr>`}
+      : `<tr class="empty"><td colspan="${9 + (author ? 1 : 0) + (mut ? 1 : 0)}">Aucun participant ne correspond aux filtres.</td></tr>`}
     </tbody></table></div>${rows.length > 150 ? '<p class="count">150 premières lignes affichées (maquette).</p>' : ""}`;
   }
 
@@ -997,7 +1001,7 @@
   function generalCard(r) {
     const v = E.imc(r.poids, r.taille), cat = E.imcCategorie(v);
     return `<section class="card section-card"><h3>Questionnaire général</h3><dl class="kv">
-          <dt>E-mail</dt><dd>${esc(r.email)}</dd><dt>Genre</dt><dd>${esc(r.genre)}</dd><dt>Tranche d'âge</dt><dd>${esc(r.age)}</dd>
+          <dt>E-mail</dt><dd>${esc(r.email)}</dd>${r.numeroAssure ? `<dt>N° d'assuré</dt><dd>${esc(r.numeroAssure)}</dd>` : ""}<dt>Genre</dt><dd>${esc(r.genre)}</dd><dt>Tranche d'âge</dt><dd>${esc(r.age)}</dd>
           <dt>Ancienneté entreprise</dt><dd>${esc(r.ancEnt)}</dd><dt>Ancienneté au poste</dt><dd>${esc(r.ancPoste)}</dd>
           <dt>Poids / taille</dt><dd>${r.poids} kg · ${r.taille} cm</dd><dt>IMC</dt><dd>${String(v).replace(".", ",")} kg/m² · ${esc(cat.categorie)}</dd>
           <dt>Antécédents</dt><dd>${r.antecedents.length ? esc(r.antecedents.join(", ")) : "Aucun"}</dd>
@@ -1041,8 +1045,11 @@
   /* ================= Validation ================= */
   function viewValidation() {
     const a = me(), f = S.ui.val;
-    const rows = E.validationQueue(S.db, a, S.now, f);
     const isAdmin = a.role === "ADMIN_YODAN";
+    /* v1.11 : recherche par numéro d'assuré pour l'Admin Yodan seulement (décideurs de la mutuelle : dossiers sous pseudonyme),
+       proposée tant qu'un client Mutuelle / Assurance peut être dans la liste. */
+    const showAssure = isAdmin && (!f.clientId || client(f.clientId).type === "M");
+    const rows = E.validationQueue(S.db, a, S.now, showAssure ? f : { ...f, assure: "" });
     const clients = S.db.clients.filter((c) => c.active);
     const campaigns = S.db.campaigns.filter((k) => (isAdmin ? !f.clientId || k.clientId === f.clientId : k.clientId === a.clientId));
     const c = a.clientId ? client(a.clientId) : null;
@@ -1063,13 +1070,14 @@
       ${isAdmin ? `<label class="field"><span>Client</span><select data-filter="val.clientId"><option value="">Tous</option>${clients.map((x) => opt(x.id, `${x.nom} (${x.type === "E" ? "Entreprise" : "Mutuelle"})`, f.clientId)).join("")}</select></label>` : ""}
       <label class="field"><span>Campagne</span><select data-filter="val.campaignId"><option value="">Toutes</option>${campaigns.map((k) => opt(k.id, (isAdmin && !f.clientId ? client(k.clientId).nom + " · " : "") + k.nom, f.campaignId)).join("")}</select></label>
       <label class="field"><span>État</span><select data-filter="val.etat"><option value="">Tous</option>${opt("INTERVIEW", "Entretien en attente", f.etat)}${opt("PENDING", "Décision ouverte", f.etat)}${isAdmin ? "" : opt("PROVISIONAL", "Décision pendant le délai", f.etat) + opt("YODAN", "Validée par YODAN", f.etat)}</select></label>
+      ${showAssure ? `<label class="field"><span>N° d'assuré</span><input type="text" data-filter="val.assure" value="${esc(f.assure || "")}" autocomplete="off" spellcheck="false">${f.clientId ? "" : '<span class="hint">Clients Mutuelle / Assurance.</span>'}</label>` : ""}
     </div>
     <p class="count">${rows.length} cas</p>
     <div class="table-wrap"><table class="rt"><thead><tr><th>Identifiant</th><th>${isAdmin ? "Client" : "Région/entreprise"}</th><th>Campagne</th><th class="num">Score global</th><th>Avis du psychologue</th><th>Attente</th><th>Actions · prise en charge ?</th></tr></thead><tbody>
-    ${rows.length ? rows.map((r) => { const st = E.careState(S.db, r, S.now); const see = E.canSeeResponse(S.db, a, r, S.now); return `<tr>${td("Identifiant", `<strong>${esc(r.pseudo)}</strong>`)}${td(isAdmin ? "Client" : "Région/entreprise", esc(isAdmin ? client(r.clientId).nom : unitName(r.clientId, r.unitId)))}${td("Campagne", esc(camp(r.campaignId).nom))}${td("Score global", `${r.result.scoreGlobal}/10`, "num")}
+    ${rows.length ? rows.map((r) => { const st = E.careState(S.db, r, S.now); const see = E.canSeeResponse(S.db, a, r, S.now); return `<tr>${td("Identifiant", `<strong>${esc(r.pseudo)}</strong>${isAdmin && r.numeroAssure ? `<br><span class="small muted nowrap">N° d'assuré ${esc(r.numeroAssure)}</span>` : ""}`)}${td(isAdmin ? "Client" : "Région/entreprise", esc(isAdmin ? client(r.clientId).nom : unitName(r.clientId, r.unitId)))}${td("Campagne", esc(camp(r.campaignId).nom))}${td("Score global", `${r.result.scoreGlobal}/10`, "num")}
       ${td("Avis du psychologue", avisCell(r, st))}${td("Attente", waitCell(r, st))}
       ${td("Actions", `<div class="actions">${see ? `<button class="btn sm ghost" type="button" data-act="detail" data-id="${r.id}" data-from="validation">${isAdmin ? "Rapport, avis et détail" : "Voir le détail et l'avis"}</button>` : ""}</div><div style="margin-top:.3rem">${decisionButtons(a, r, st, true)}</div>`)}</tr>`; }).join("")
-      : '<tr class="empty"><td colspan="7">Aucun cas orange à traiter.</td></tr>'}
+      : `<tr class="empty"><td colspan="7">${showAssure && E.normAssure(f.assure) ? "Aucun cas ne correspond à ce numéro d'assuré." : "Aucun cas orange à traiter."}</td></tr>`}
     </tbody></table></div>`;
   }
 
@@ -1448,9 +1456,9 @@
       download("tableau-de-bord.csv", E.dashboardCsv(d)); log("Export tableur du tableau de bord (agrégé)", "", clientId);
     },
     "parts-export"(el) {
-      const k = camp(el.dataset.id), rows = S.ui.lastParticipantRows || [];
-      download("participants.csv", E.toCsv([["Nom", "E-mail", "Téléphone", E.UNIT_WORD[client(k.clientId).type].One, "Statut", "Score global", "Couleur", "Entretien", "Dernière relance", "Hors liste"],
-        ...rows.map((r) => [r.nom, r.email, r.tel, unitName(k.clientId, r.unitId), r.statut, r.scoreGlobal ?? "", r.zone ? E.ZONE[r.zone].couleur : "", r.entretien ? E.INTERVIEW[r.entretien] : "", r.lastReminder ? E.fmtDate(r.lastReminder) : "", r.horsListe ? "oui" : ""])]));
+      const k = camp(el.dataset.id), rows = S.ui.lastParticipantRows || [], mut = client(k.clientId).type === "M";
+      download("participants.csv", E.toCsv([["Nom", "E-mail", "Téléphone", ...(mut ? ["N° d'assuré"] : []), E.UNIT_WORD[client(k.clientId).type].One, "Statut", "Score global", "Couleur", "Entretien", "Dernière relance", "Hors liste"],
+        ...rows.map((r) => [r.nom, r.email, r.tel, ...(mut ? [r.numeroAssure || ""] : []), unitName(k.clientId, r.unitId), r.statut, r.scoreGlobal ?? "", r.zone ? E.ZONE[r.zone].couleur : "", r.entretien ? E.INTERVIEW[r.entretien] : "", r.lastReminder ? E.fmtDate(r.lastReminder) : "", r.horsListe ? "oui" : ""])]));
       log(`Export tableur des participants (${rows.length} lignes)`, k.nom, k.clientId);
     },
     "care-export"() {
@@ -1543,7 +1551,7 @@
     },
     "part-profile"(fd) {
       const p = S.part.profile;
-      ["nom", "prenom", "tel", "unitId", "genre", "age", "ancEnt", "ancPoste"].forEach((k) => { p[k] = String(fd.get(k) || "").trim(); });
+      ["nom", "prenom", "tel", "numeroAssure", "unitId", "genre", "age", "ancEnt", "ancPoste"].forEach((k) => { p[k] = String(fd.get(k) || "").trim(); });
       p.poids = Number(fd.get("poids")) || null; p.taille = Number(fd.get("taille")) || null;
       p.aucunAntecedent = !!fd.get("aucun"); p.antecedents = fd.getAll("ante");
       const errs = E.profileErrors(S.db, camp(S.part.campaignId), p, S.part.email);
@@ -1815,8 +1823,10 @@
     if (S.mode === "app") {
       if (S.screen === "campaignForm") { items.push(`Liste des personnes : ${link("list-sample", "insérer un exemple", { client: S.params.clientId })} (6 lignes fictives ajoutées au tableau). La ${E.UNIT_WORD[client(S.params.clientId).type].one} n'est plus dans la liste : la personne la choisit au questionnaire, parmi celles cochées dans « Cible ».`); }
       if (S.screen === "validation" || S.screen === "detail") { items.push("« +1 jour » (barre du haut) fait courir les délais Mutuelle, qui démarrent à la validation de l'avis : décision appliquée à l'échéance, puis « délai dépassé de X jours » sans décision."); }
+      if (S.screen === "validation" && me().role === "ADMIN_YODAN") { items.push("v1.11 — Filtre « N° d'assuré » (Mutuelle Beta, Assurance Omega) : saisissez une partie du numéro, sans tenir compte des majuscules ni des tirets/espaces (ex. « mb 1 » ou « ao2026 »). Il disparaît si vous choisissez un client Entreprise."); }
       if (S.screen === "validation") { items.push("Pour voir le verrou de séquence : filtre « État : Entretien en attente » (boutons grisés), puis validez l'avis du dossier en vous connectant comme psychologue (sélecteur Rôle / compte)."); }
       if (S.screen === "detail" && me().role !== "ADMIN_YODAN") { items.push("Médecin-conseil et superviseur secondaire voient l'identifiant (P-XXXXX), le rapport du test et l'avis du psychologue ; jamais le nom, les coordonnées ni le rapport d'entretien."); }
+      if (S.screen === "interviews" || S.screen === "campaign") { items.push("v1.11 — Campagne d'un client Mutuelle / Assurance : colonne et filtre « N° d'assuré » (recherche partielle, sans tenir compte des majuscules, espaces ni tirets). Les personnes sans réponse n'en ont pas : le numéro est saisi au questionnaire."); }
       if (S.screen === "interviews") { items.push("Filtre « Direction » ou « Région/entreprise » : il apparaît quand la campagne couvre plusieurs directions ; les compteurs suivent le filtre. Filtrez sur « Entretien à faire » puis ouvrez un dossier : remplissez l'avis (III + avis orienté décision) et « Envoyer le rapport ». Revenez ensuite côté médecin-conseil ou Admin Yodan."); }
       if (S.screen === "interview") { items.push("« Générer le rapport » montre l'aperçu, même en brouillon. Comparez les versions « Complète » et « Salarié » (le point 4 disparaît). Après « Envoyer le rapport » : « Extraire » ouvre l'impression (enregistrer en PDF) et « Envoyer au participant » dépose un e-mail neutre dans la boîte simulée, avec un bouton pour ouvrir le lien côté salarié. Essayez d'envoyer sans synthèse ni orientation : refus avec la liste des points à corriger."); }
       if (S.screen === "campaigns" && me().role === "SUP_PRINCIPAL") { items.push("Option activée pour Alpha Industries (fiche client › Options). Le superviseur principal de Mutuelle Beta ne voit pas ce menu : l'option est désactivée pour ce client. La campagne « Production & Logistique » a été créée par le superviseur principal d'Alpha et cible 2 directions."); }

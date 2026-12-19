@@ -2,6 +2,8 @@
  * Plateforme Entreprise & Mutuelle (v1.6) — modèle, règles métier et données fictives.
  * v1.9 (14/12/2026) : libellé « Région/entreprise » (Mutuelle / Assurance) ; e-mail pro facultatif par région/entreprise ;
  *   titulaire du compte proposé comme premier participant ; psychologues facultatifs à la création ; onglet Équipe Yodan.
+ * v1.11 (19/12/2026) : numéro d'assuré (Mutuelle / Assurance) au questionnaire général, format libre ; recherche par
+ *   numéro d'assuré dans les listes Participants, Entretiens et Validation (Admin Yodan, psychologue).
  * v1.5 : entretien psychologue systématique ; avis orienté décision ;
  * aucune décision ni prise en charge avant la validation de l'avis ; le délai Mutuelle démarre à cette validation.
  * v1.6 : avis du psychologue (concordance, synthèse, orientation) et rapport d'entretien GÉNÉRÉ dans l'application
@@ -269,6 +271,17 @@
   const domainOf = (email) => String(email || "").trim().toLowerCase().split("@")[1] || "";
   const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || "").trim());
   const isPhone = (s) => String(s || "").replace(/[\s.+-]/g, "").replace(/^225/, "").length === 10 && /^[\d\s.+-]+$/.test(String(s));
+  /*
+   * Numéro d'assuré (v1.11, 19/12/2026) : demandé au questionnaire général des clients Mutuelle / Assurance seulement.
+   * Aucun format imposé pour l'instant : lettres et chiffres, séparateurs espace - / . tolérés, 30 caractères au plus.
+   * Finalité : permettre à Yodan de retrouver l'adhérent dans les listes du client (entretiens, participants, validation).
+   */
+  const ASSURE_MAX = 30;
+  const isNumeroAssure = (s) => { const v = String(s || "").trim(); return v.length > 0 && v.length <= ASSURE_MAX && /^[A-Za-z0-9 ./-]+$/.test(v) && /[A-Za-z0-9]/.test(v); };
+  /** Forme de comparaison : majuscules, sans espace ni séparateur (« mb-482 193 » = « MB482193 »). */
+  const normAssure = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  /** Filtre de recherche : « contient », insensible à la casse et aux séparateurs. Filtre vide ⇒ tout passe ; ligne sans numéro ⇒ exclue. */
+  const matchAssure = (value, query) => !normAssure(query) || (!!value && normAssure(value).includes(normAssure(query)));
 
   /* ================= Couleurs du thème client ================= */
   function hexToRgb(hex) { const h = hex.replace("#", ""); return [0, 2, 4].map((i) => parseInt(h.substr(i, 2), 16)); }
@@ -521,6 +534,8 @@
       if (!c.active) { return false; }
       if (f.clientId && r.clientId !== f.clientId) { return false; }
       if (f.campaignId && r.campaignId !== f.campaignId) { return false; }
+      /* v1.11 : recherche par numéro d'assuré réservée à l'Admin Yodan ; ignorée pour les décideurs de la mutuelle (dossiers sous pseudonyme). */
+      if (account.role === "ADMIN_YODAN" && !matchAssure(r.numeroAssure, f.assure)) { return false; }
       const s = careState(db, r, now);
       if (f.etat && s.state !== f.etat && !(f.etat === "YODAN" && yodanDecision(r, now))) { return false; }
       if (account.role === "ADMIN_YODAN") { return s.state === "PENDING" || s.state === "INTERVIEW"; }
@@ -1102,6 +1117,7 @@
     if (c.type === "M" && !p.consentAvis) { e.push("Le consentement à la transmission de l'avis est nécessaire pour le parcours de prise en charge."); }
     if (!String(p.nom || "").trim() || !String(p.prenom || "").trim()) { e.push("Nom et prénom obligatoires."); }
     if (!isPhone(p.tel)) { e.push("Téléphone obligatoire (10 chiffres)."); }
+    if (c.type === "M" && !isNumeroAssure(p.numeroAssure)) { e.push(`Numéro d'assuré obligatoire : lettres et chiffres, ${ASSURE_MAX} caractères au plus (espace, tiret, point ou barre oblique acceptés).`); }
     if (!campaignUnitIds(db, campaign).includes(p.unitId)) { e.push(`Choisissez votre ${UNIT_WORD[c.type].one}${campaign.unitIds && campaign.unitIds.length ? " parmi celles de la campagne" : ""}.`); }
     else if (email && !unitsForEmail(db, campaign, email).includes(p.unitId)) { e.push(`Votre adresse e-mail ne correspond pas à cette ${UNIT_WORD[c.type].one} (@${unitDomain(c, unitOf(db, c.id, p.unitId))}).`); }
     if (!OPTIONS.genre.includes(p.genre)) { e.push("Genre obligatoire."); }
@@ -1129,6 +1145,7 @@
     const r = {
       id: "R" + db.seq.resp, pseudo: inv ? inv.pseudo : newPseudo(db, Math.random), campaignId: k.id, clientId: k.clientId, inviteeId: inv ? inv.id : null,
       email, nom: data.nom.trim(), prenom: data.prenom.trim(), tel: data.tel.trim(), unitId: data.unitId,
+      numeroAssure: c.type === "M" ? String(data.numeroAssure).trim() : null,
       genre: data.genre, age: data.age, ancEnt: data.ancEnt, ancPoste: data.ancPoste, poids: Number(data.poids), taille: Number(data.taille), antecedents: data.antecedents.slice(),
       consentAt: data.consentAt || now, consentVersion: T.consentement.version, consentAvis: c.type === "M" ? !!data.consentAvis : null,
       completedAt: now, answers: answers.slice(), result: scoreBspa(answers),
@@ -1449,6 +1466,7 @@
     return {
       key: (r ? r.id : i.id), inviteeId: i ? i.id : null, responseId: r ? r.id : null, pseudo: src.pseudo,
       nom: `${src.prenom} ${src.nom}`.trim() || "Titulaire du compte (à compléter au questionnaire)", email: src.email, tel: src.tel, unitId: r ? r.unitId : null, horsListe: !i,
+      numeroAssure: r ? r.numeroAssure || null : null,
       statut: r ? ZONE[r.result.profil].statut : "Sans réponse", zone: r ? r.result.profil : null, scoreGlobal: r ? r.result.scoreGlobal : null,
       entretien: r ? interviewState(r, now) : null, lastReminder: Number.isFinite(last) ? last : null,
       care: r ? careState(db, r, now).state : null,
@@ -1560,6 +1578,9 @@
     ];
     const wpick = (w) => { let x = rnd(), i = 0; for (; i < w.length - 1; i++) { if ((x -= w[i]) < 0) { break; } } return i; };
     const phone = () => `07 00 ${pad(Math.floor(rnd() * 100))} ${pad(Math.floor(rnd() * 100))} ${pad(Math.floor(rnd() * 100))}`;
+    /* Numéro d'assuré fictif (v1.11), déduit du numéro de bilan sans tirage aléatoire : les autres données générées ne changent pas.
+       Deux formes différentes pour montrer qu'aucun format n'est imposé. */
+    const fakeAssure = (client, n) => (client.id === "C2" ? `MB-${100000 + ((n * 7919) % 900000)}` : `AO ${2020 + (n % 7)} ${String((n * 104729) % 10000).padStart(4, "0")}`);
     const person = (client) => {
       const f = rnd() < 0.47;
       const prenom = pick(f ? PRENOMS_F : PRENOMS_H), nom = pick(NOMS);
@@ -1616,6 +1637,7 @@
         const r = {
           id: "R" + db.seq.resp, pseudo: inv ? inv.pseudo : newPseudo(db, rnd), campaignId: k.id, clientId: client.id, inviteeId: inv ? inv.id : null,
           email: inv ? inv.email : pr.email, nom: inv ? inv.nom : pr.nom, prenom: inv ? inv.prenom : pr.prenom, tel: inv ? inv.tel : phone(), unitId,
+          numeroAssure: client.type === "M" ? fakeAssure(client, db.seq.resp) : null,
           genre: rnd() < 0.06 ? "Non précisé" : pr.genreHint, age: pick(OPTIONS.age), ancEnt: pick(OPTIONS.anciennete), ancPoste: pick(OPTIONS.anciennete),
           poids: poidsTaille.poids, taille: poidsTaille.taille, antecedents: ante,
           consentAt: completedAt - Math.round(between(6, 18) * 60000), consentVersion: T.consentement.version, consentAvis: client.type === "M" ? true : null,
@@ -1726,7 +1748,7 @@
     buildReport, exportReport, batchPlan, batchReport, batchEstimate, batchRemaining, fmtDuration, BATCH_SECONDS_PER_REPORT, BATCH_MAX, batchParts, interviewHistory, reportFileName, zipFiles, shareReport, shareState, openShare, decisionAvis,
     latestAt, unitEffectifAt, sumUnitsAt, effectifGap, campaignUnitIds, supCreatesCampaigns,
     scoreBspa, imc, imcCategorie, imcMessage, imcGroupe, theme, contrast,
-    day, days, fmtDate, fmtDateTime, isoDate, domainOf, isEmail, isPhone, byId, clientOf, campaignOf, unitOf,
+    day, days, fmtDate, fmtDateTime, isoDate, domainOf, isEmail, isPhone, ASSURE_MAX, isNumeroAssure, normAssure, matchAssure, byId, clientOf, campaignOf, unitOf,
     campaignStatus, effectifAt, deadlineOf, effectiveDecision, yodanDecision, careState, careLabel, waitLabel, avisValidatedAt, interviewState,
     canAccess, canSeeResponse, isAssignedPsy, canWriteInterview, interviewCampaigns, interviewView,
     canChangeCampaignEnd, campaignEndAction, minCampaignEnd, changeCampaignEnd, validationQueue, addLog, historyFor,

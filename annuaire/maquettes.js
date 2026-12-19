@@ -74,12 +74,12 @@ window.MAQUETTES = [
   {
     dossier: "entreprise-mutuelle-plateforme-v3",
     projet: "entreprise-mutuelle",
-    titre: "Plateforme Entreprise & Mutuelle (v1.10 : historique d'envoi des entretiens, rapports en lot)",
+    titre: "Plateforme Entreprise & Mutuelle (v1.11 : numéro d'assuré, filtre par numéro d'assuré)",
     description: "Plateforme complète alignée sur l'application : campagnes, entretiens, décisions, région/entreprise avec e-mail pro.",
     tests: true,
-    ecrans: ["Connexion", "Parcours participant", "Clients", "Fiche client (effectifs par direction, options, liste des directions)", "Comptes", "Délais", "Campagnes (cible, rouvrir / prolonger)", "Tableau de bord (jauges, répartition par zone, signaux par question)", "Psychologues", "Entretiens (psychologue, Admin Yodan ; téléchargement des rapports en lot avec progression)", "Fiche d'entretien (rapport, historique d'envoi)", "Lien sécurisé du rapport (salarié)", "Participants", "Détail", "Validation / décisions", "À prendre en charge", "Historique", "Équipe Yodan"],
+    ecrans: ["Connexion", "Parcours participant (numéro d'assuré pour Mutuelle / Assurance)", "Clients", "Fiche client (effectifs par direction, options, liste des directions)", "Comptes", "Délais", "Campagnes (cible, rouvrir / prolonger)", "Tableau de bord (jauges, répartition par zone, signaux par question)", "Psychologues", "Entretiens (psychologue, Admin Yodan ; téléchargement des rapports en lot avec progression)", "Fiche d'entretien (rapport, historique d'envoi)", "Lien sécurisé du rapport (salarié)", "Participants", "Détail", "Validation / décisions", "À prendre en charge", "Historique", "Équipe Yodan"],
     roles: ["Participant", "Salarié (lien du rapport)", "Admin Yodan", "Psychologue", "Assistante sociale", "Médecin-conseil (niveau 1)", "Superviseur secondaire (niveau 2)", "Superviseur principal", "Administrateur"],
-    maj: "2026-12-17",
+    maj: "2026-12-19",
   },
   {
     dossier: "entreprise-mutuelle-plateforme-v2",

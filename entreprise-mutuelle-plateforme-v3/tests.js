@@ -16,7 +16,7 @@ function runTests() {
   const throws = (fn, msg) => { let ok = false; try { fn(); } catch (e) { ok = !!e.business; } assert(ok, msg); };
   const acc = (db, role, clientId) => db.accounts.find((a) => a.role === role && (clientId === undefined || a.clientId === clientId));
   const P = window.APP.PRESETS;
-  const profile = (unitId, extra = {}) => ({ consentDonnees: true, consentContact: true, consentAvis: true, nom: "Exemple", prenom: "Camille", tel: "07 00 99 88 77", unitId, genre: "Femme", age: "26-35 ans", ancEnt: "1 à 5 ans", ancPoste: "Moins d'1 an", poids: 70, taille: 170, antecedents: [], aucunAntecedent: true, ...extra });
+  const profile = (unitId, extra = {}) => ({ consentDonnees: true, consentContact: true, consentAvis: true, nom: "Exemple", prenom: "Camille", tel: "07 00 99 88 77", unitId, genre: "Femme", age: "26-35 ans", ancEnt: "1 à 5 ans", ancPoste: "Moins d'1 an", poids: 70, taille: 170, antecedents: [], aucunAntecedent: true, numeroAssure: "TEST-0001", ...extra });
   /** Campagne en cours d'un client, non ciblée (toutes les directions / régions). */
   const enCours = (db, clientId) => db.campaigns.find((k) => k.clientId === clientId && E.campaignStatus(k, NOW) === "EN_COURS" && !(k.unitIds || []).length);
   const psyOf = (db, r) => E.campaignOf(db, r).psychologueIds.map((id) => E.byId(db.accounts, id)).find((p) => p.active);
@@ -1338,6 +1338,100 @@ function runTests() {
     const r = E.submitResponse(db, k.id, { ...profile("O1"), email: "nouveau@sigma.exemple.test", answers: P.VERT }, NOW);
     eq(r.unitId, "O1", "bilan enregistré dans Sigma");
     throws(() => E.submitResponse(db, k.id, { ...profile("O1"), email: "autre@mail.exemple.test", answers: P.VERT }, NOW), "bilan refusé : Sigma hors domaine");
+  });
+  /* ---------- Numéro d'assuré (v1.11, 19/12/2026) ---------- */
+  test("Numéro d'assuré · Mutuelle / Assurance : obligatoire, format libre (lettres, chiffres, espace - / .), 30 caractères au plus", (db) => {
+    const k = enCours(db, "C2"), email = "assure@mail.exemple.test";
+    const errs = (n) => E.profileErrors(db, k, profile("R1", { numeroAssure: n }), email).filter((x) => x.includes("Numéro d'assuré"));
+    eq(errs("").length, 1, "vide refusé");
+    eq(errs("   ").length, 1, "espaces seuls refusés");
+    eq(errs("---").length, 1, "séparateurs seuls refusés");
+    eq(errs("<b>12</b>").length, 1, "balises refusées");
+    eq(errs("MB'12").length, 1, "apostrophe refusée");
+    eq(errs("X".repeat(31)).length, 1, "31 caractères refusés");
+    ["7", "X".repeat(30), "MB-482193", "ao 2026 0457", "12/345.678", "ABC123"].forEach((n) => eq(errs(n).length, 0, `« ${n} » accepté`));
+    const r = E.submitResponse(db, k.id, { ...profile("R1", { numeroAssure: "  mb-2026 77  " }), email, answers: P.VERT }, NOW);
+    eq(r.numeroAssure, "mb-2026 77", "enregistré tel que saisi, sans espaces autour");
+  });
+  test("Numéro d'assuré · Entreprise : jamais demandé ni enregistré (minimisation)", (db) => {
+    const k = enCours(db, "C1");
+    eq(E.profileErrors(db, k, profile("D1", { numeroAssure: "" }), "x@alpha.exemple.test").filter((x) => x.includes("assuré")), [], "pas d'erreur sans numéro");
+    const r = E.submitResponse(db, k.id, { ...profile("D1", { numeroAssure: "MB-1" }), email: "nouveau@alpha.exemple.test", answers: P.VERT }, NOW);
+    eq(r.numeroAssure, null, "valeur ignorée pour une Entreprise");
+  });
+  test("Numéro d'assuré · données générées : chaque bilan Mutuelle / Assurance en a un valide et unique par client ; aucun bilan Entreprise", (db) => {
+    const seen = {};
+    db.responses.forEach((r) => {
+      if (E.clientOf(db, r).type === "M") {
+        assert(E.isNumeroAssure(r.numeroAssure), `${r.pseudo} : numéro d'assuré manquant ou invalide`);
+        const key = `${r.clientId}|${E.normAssure(r.numeroAssure)}`;
+        assert(!seen[key], `${r.pseudo} : numéro d'assuré en double`); seen[key] = true;
+      } else { eq(r.numeroAssure, null, `${r.pseudo} : numéro d'assuré sur un bilan Entreprise`); }
+    });
+  });
+  test("Numéro d'assuré · recherche « contient », insensible à la casse, aux espaces et aux séparateurs ; filtre vide = tout", () => {
+    assert(E.matchAssure("MB-482193", "") && E.matchAssure(null, "  ") && E.matchAssure(null, "--"), "filtre vide ou sans lettre/chiffre : tout passe");
+    assert(E.matchAssure("MB-482193", "mb 4821"), "casse et séparateurs ignorés");
+    assert(E.matchAssure("AO 2026 0457", "20260457"), "espaces ignorés");
+    assert(E.matchAssure("AO 2026 0457", "0457"), "fin du numéro");
+    assert(!E.matchAssure("MB-482193", "MB-9"), "autre numéro exclu");
+    assert(!E.matchAssure(null, "MB"), "ligne sans numéro (sans réponse) exclue quand on filtre");
+  });
+  test("Numéro d'assuré · listes Participants et Entretiens : même numéro que le bilan, aucun pour les « Sans réponse », filtre exact sur une personne", (db) => {
+    const admin = acc(db, "ADMIN_YODAN"), k = enCours(db, "C2");
+    const rows = E.participantRows(db, admin, k.id, NOW);
+    rows.forEach((row) => eq(row.numeroAssure, row.responseId ? E.byId(db.responses, row.responseId).numeroAssure : null, `${row.pseudo} : numéro de la ligne`));
+    const psy = E.byId(db.accounts, k.psychologueIds[0]);
+    E.psyRows(db, psy, NOW, { campaignId: k.id }).forEach((row) => eq(row.numeroAssure, E.byId(db.responses, row.responseId).numeroAssure, `${row.pseudo} : numéro côté psychologue`));
+    const target = rows.find((row) => row.responseId);
+    eq(rows.filter((row) => E.matchAssure(row.numeroAssure, target.numeroAssure.toLowerCase())).map((row) => row.key), [target.key], "le numéro complet retrouve une seule personne");
+    /* Parcours : un adhérent répond, le numéro saisi le retrouve dans la liste de l'Admin Yodan, sans doublon. */
+    const r = E.submitResponse(db, k.id, { ...profile("R1", { numeroAssure: "ZZ-TEST 001" }), email: "adherent.nouveau@mail.exemple.test", answers: P.ORANGE }, NOW);
+    eq(E.participantRows(db, admin, k.id, NOW).filter((row) => E.matchAssure(row.numeroAssure, "zztest001")).map((row) => row.responseId), [r.id], "nouvel adhérent retrouvé par son numéro");
+  });
+  test("Numéro d'assuré · filtre de la validation : Admin Yodan seulement ; ignoré pour le médecin-conseil et le superviseur secondaire (pas de réidentification)", (db) => {
+    const admin = acc(db, "ADMIN_YODAN");
+    const all = E.validationQueue(db, admin, NOW);
+    const r = all.find((x) => E.clientOf(db, x).type === "M");
+    assert(r, "un cas orange Mutuelle dans la file");
+    eq(E.validationQueue(db, admin, NOW, { assure: r.numeroAssure.toLowerCase().replace(/[^a-z0-9]/g, "") }).map((x) => x.id), [r.id], "Admin Yodan : le numéro retrouve le dossier");
+    eq(E.validationQueue(db, admin, NOW, { assure: "INCONNU999" }).length, 0, "numéro inconnu : zéro résultat");
+    assert(E.validationQueue(db, admin, NOW, { assure: r.numeroAssure }).every((x) => E.clientOf(db, x).type === "M"), "jamais de dossier Entreprise");
+    ["VALIDATEUR", "SUP_SECONDAIRE"].forEach((role) => {
+      db.accounts.filter((a) => a.role === role && a.active && E.byId(db.clients, a.clientId).type === "M").forEach((a) => {
+        const own = E.validationQueue(db, a, NOW);
+        if (!own.length) { return; }
+        eq(E.validationQueue(db, a, NOW, { assure: own[0].numeroAssure }).map((x) => x.id), own.map((x) => x.id), `${role} : filtre sans effet`);
+      });
+    });
+  });
+  test("Numéro d'assuré · écrans : champ au questionnaire Mutuelle / Assurance seulement ; colonne et filtre dans Participants, Entretiens, Validation (Admin Yodan)", (db) => {
+    const A = window.APP, S = A.S, saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, part: S.part, ui: { ...S.ui }, logLen: S.db.log.length };
+    const app = document.getElementById("app"), sel = document.getElementById("role-select");
+    const openPart = (clientId, email) => { sel.value = `participant:${clientId}`; sel.dispatchEvent(new Event("change")); Object.assign(S.part, { step: "profile", email, profile: { ...S.part.profile, consentDonnees: true, consentContact: true, consentAvis: true } }); A.render(); return app.querySelector('input[name="numeroAssure"]'); };
+    const has = (sel2) => !!app.querySelector(sel2);
+    try {
+      assert(openPart("C2", "x@mail.exemple.test"), "Mutuelle Beta : champ présent");
+      assert(openPart("C5", "x@sigma.exemple.test"), "Assurance Omega : champ présent");
+      assert(!openPart("C1", "x@alpha.exemple.test"), "Alpha (Entreprise) : pas de champ");
+      const admin = S.db.accounts.find((a) => a.role === "ADMIN_YODAN" && a.active && !a.mustChange);
+      A.loginAs(admin.id);
+      const kM = S.db.campaigns.find((k) => k.clientId === "C2" && E.campaignStatus(k, S.now) === "EN_COURS" && !(k.unitIds || []).length);
+      const kE = S.db.campaigns.find((k) => k.clientId === "C1" && E.campaignStatus(k, S.now) === "EN_COURS");
+      A.go("campaign", { campaignId: kM.id, tab: "parts" });
+      assert(has('[data-filter="pf.assure"]') && app.innerText.includes("N° d'assuré"), "Participants Mutuelle : filtre et colonne");
+      A.go("campaign", { campaignId: kE.id, tab: "parts" });
+      assert(!has('[data-filter="pf.assure"]') && !app.innerText.includes("N° d'assuré"), "Participants Entreprise : ni filtre ni colonne");
+      S.ui.psy = { clientId: "C2", campaignId: kM.id }; A.go("interviews");
+      assert(has('[data-filter="pf.assure"]'), "Entretiens Mutuelle : filtre");
+      S.ui.val = {}; A.go("validation");
+      assert(has('[data-filter="val.assure"]'), "Validation Admin Yodan, tous clients : filtre");
+      S.ui.val = { clientId: "C1" }; A.render();
+      assert(!has('[data-filter="val.assure"]'), "Validation, client Entreprise choisi : pas de filtre");
+      const val = S.db.accounts.find((a) => a.role === "VALIDATEUR" && a.active && !a.mustChange && E.byId(S.db.clients, a.clientId).type === "M");
+      S.ui.val = {}; A.loginAs(val.id);
+      assert(!has('[data-filter="val.assure"]') && !app.innerText.includes("N° d'assuré"), "Médecin-conseil : ni filtre ni numéro");
+    } finally { S.db.log.length = saved.logLen; Object.assign(S, { accountId: saved.accountId, mode: saved.mode, part: saved.part, ui: saved.ui }); if (saved.mode === "app") { S.screen = saved.screen; S.params = saved.params; } A.render(); }
   });
   test("Page participant · Mutuelle / Assurance : champ « Région/entreprise », une page par client, choix filtré par l'adresse", (db) => {
     assert(E.profileErrors(db, enCours(db, "C5"), profile(""), "x@mail.exemple.test").some((e) => e.includes("Choisissez votre région/entreprise")), "message « votre région/entreprise »");
