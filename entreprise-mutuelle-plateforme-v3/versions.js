@@ -7,6 +7,11 @@
 "use strict";
 
 window.EM_VERSIONS = [
+  { version: "v1.12", date: "21/12/2026", items: [
+    "Tableau de bord : export en image PNG haute résolution de l'écran des statistiques (sans filtres ni commandes) ; l'export tableur est supprimé.",
+    "L'image montre les 5 parties de « Ce que disent les réponses ».",
+    "Alerte non bloquante avant l'export quand le seuil d'anonymat n'est pas respecté (Admin Yodan).",
+  ] },
   { version: "v1.11", date: "19/12/2026", items: [
     "Numéro d'assuré au questionnaire général, pour les clients Mutuelle / Assurance seulement (format libre).",
     "Filtre « N° d'assuré » dans les listes Participants, Entretiens et Validation (Admin Yodan, psychologue).",

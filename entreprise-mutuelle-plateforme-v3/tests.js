@@ -369,7 +369,7 @@ function runTests() {
   });
 
   /* ---------- Tableaux de bord ---------- */
-  test("Cohérence · chiffres clés = anneau = groupes = comparaison = participation = export", (db) => {
+  test("Cohérence · chiffres clés = anneau = groupes = comparaison = participation", (db) => {
     const admin = acc(db, "ADMIN_YODAN");
     db.campaigns.filter((k) => db.responses.some((r) => r.campaignId === k.id)).forEach((k) => {
       const d = E.dashboard(db, admin, { clientId: k.clientId, campaignId: k.id }, NOW), K = d.kpis;
@@ -379,8 +379,6 @@ function runTests() {
       const cmp = d.comparison.find((x) => x.campaignId === k.id);
       eq([cmp.bilans, cmp.VERT, cmp.ORANGE, cmp.ROUGE], [K.bilans, K.VERT, K.ORANGE, K.ROUGE], `${k.nom} : comparaison`);
       eq(cmp.bienEtre, d.dims.find((x) => x.key === "A").moyenne, `${k.nom} : bien-être moyen`);
-      const csv = E.dashboardCsv(d);
-      assert(csv.includes(`Bilans terminés;${K.bilans}`) && csv.includes(`À prendre en charge;${K.ROUGE}`), `${k.nom} : export`);
     });
   });
   test("Cohérence · filtre par direction/région : la somme des régions = le total", (db) => {
@@ -937,8 +935,6 @@ function runTests() {
       assert(it.n <= d.kpis.bilans, "n ≤ bilans");
     });
     eq(d.items.filter((x) => x.part === "B").length, 4, "filtre partie B (PSS-4) : 4 questions");
-    const csv = E.dashboardCsv(d);
-    d.items.forEach((it) => assert(csv.includes(`;${it.n};${it.taux}`), `export : question ${it.q + 1}`));
     assert(!("signauxForts" in d.kpis), "l'ancienne tuile a disparu");
     const best = [5, 5, 5, 5, 5, 0, 4, 4, 0, 0, 0, 0, 0, 0, 5, 5, 5, 5, 5, 0, 0, 0], worst = [0, 0, 0, 0, 0, 4, 0, 0, 4, 6, 6, 6, 6, 6, 1, 1, 1, 1, 1, 2, 2, 2];
     E.QUESTIONS.forEach((Q) => { assert(!Q.defav.includes(best[Q.q]), `question ${Q.q + 1} : la meilleure réponse n'est pas un signal`); assert(Q.defav.includes(worst[Q.q]), `question ${Q.q + 1} : la pire réponse est un signal`); });
@@ -1125,8 +1121,6 @@ function runTests() {
         assert(Math.abs(x.moyenne - ((x.brutMoyen - mn) / (mx - mn)) * 100) <= 0.5 + 1e-9, `${c.nom} / ${x.label} : moyenne sur 100 ≠ score brut moyen`);
         /* v1.8 : toutes les parties, E compris, en jauge de la moyenne ; le signal fort se lit dans la répartition par zone. */
         eq(x.zone, E.dimZone(x.key, x.brutMoyen), `${c.nom} / ${x.label} (brut moyen ${x.brutMoyen.toFixed(2)})`);
-        if (x.key === "E") { assert(!E.dashboardCsv(d).includes(`${x.label} (moyenne sur 100)`), `${c.nom} / signaux d'alerte : pas de moyenne dans l'export (v1.8.1)`); }
-        else { assert(E.dashboardCsv(d).includes(`${x.label} (moyenne sur 100);${x.moyenne};${E.DIM_ZONE_LIB[x.zone]}`), `${c.nom} / ${x.label} : export`); }
       });
     });
   });
@@ -1143,7 +1137,7 @@ function runTests() {
         if (tot) { assert(Math.abs(E.ZONES.reduce((s2, z) => s2 + R[z].pct, 0) - 100) <= 1, `${k.nom} / ${x.label} : total des pourcentages`); }
         if (list.length === tot) { E.ZONES.forEach((z) => eq(R[z].n, list.filter((r) => r.result.dims[x.key].zone === z).length, `${k.nom} / ${x.label} / ${z}`)); }
         if (x.key === "E" && list.length === tot) { eq(R.ROUGE.n, list.filter((r) => r.result.signalFort).length, `${k.nom} / E : rouge = signal fort`); }
-        E.ZONES.forEach((z) => assert(E.dashboardCsv(d).includes(`${x.label};`) && R[z].pct >= 0 && R[z].pct <= 100, `${k.nom} / ${x.label} : export`));
+        E.ZONES.forEach((z) => assert(R[z].pct >= 0 && R[z].pct <= 100, `${k.nom} / ${x.label} / ${z} : pourcentage entre 0 et 100`));
       });
     }));
   });
@@ -1156,7 +1150,7 @@ function runTests() {
         const d = E.dashboard(db, sp, { campaignId: k.id, ...(unitId ? { unitId } : {}) }, NOW);
         if (!d.masked) { return; }
         vus += 1;
-        assert(!d.dims && !E.dashboardCsv(d).includes("(bilans)"), `${k.nom} / ${unitId || "tout"} : répartition exposée sous le seuil`);
+        assert(!d.dims, `${k.nom} / ${unitId || "tout"} : répartition exposée sous le seuil`);
       }));
     });
     assert(vus > 0, "aucune sélection de moins de 5 bilans dans les données fictives : cas non testé");
@@ -1241,6 +1235,101 @@ function runTests() {
     } finally {
       c.units.length = 0; c.units.push(...saved.units);
       S.db.log.length = saved.logLen;
+      Object.assign(S, { accountId: saved.accountId, mode: saved.mode, ui: saved.ui });
+      if (saved.mode === "app") { S.screen = saved.screen; S.params = saved.params; }
+      A.render();
+    }
+  });
+  test("Export PNG · la zone capturée contient toutes les stats affichées, sans filtres ni commandes ; en-tête = client, campagne, filtres, date ; superviseur : même seuil d'anonymat", () => {
+    const A = window.APP, S = A.S;
+    const saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, ui: { ...S.ui, dash: { ...S.ui.dash } }, logLen: S.db.log.length };
+    const app = document.getElementById("app");
+    try {
+      const admin = acc(S.db, "ADMIN_YODAN"); A.loginAs(admin.id);
+      const k = S.db.campaigns.find((x) => S.db.responses.filter((r) => r.campaignId === x.id && r.completedAt <= S.now).length >= 10);
+      S.ui.dash = { campaignId: k.id };
+      A.go("campaign", { campaignId: k.id });
+      const zone = app.querySelector("#dash-capture"), btn = app.querySelector('[data-act="dash-export"]');
+      assert(zone, "zone d'export présente");
+      eq(btn.textContent.trim(), "Exporter en image (PNG)", "bouton renommé");
+      assert(!app.querySelector('[data-act="dash-export"]').textContent.includes("tableur"), "plus d'export tableur");
+      assert(!zone.contains(btn) && !zone.querySelector("select, input, .filters"), "filtres et bouton hors de l'image");
+      [".tiles", ".particip", ".donut-wrap", ".dims", ".hbars", ".group-grid", "table.rt"].forEach((sel) => assert(zone.querySelector(sel), `stat ${sel} dans l'image`));
+      zone.querySelectorAll("button").forEach((b) => assert(b.closest(".no-export"), `commande exclue de l'image : « ${b.textContent.trim()} »`));
+      const head = zone.querySelector(".export-head");
+      assert(head && getComputedStyle(head).display === "none", "en-tête caché à l'écran");
+      const c = E.byId(S.db.clients, k.clientId), ctx = A.dashExportContext(admin, { ...S.ui.dash, clientId: c.id });
+      assert(head.textContent.includes(c.nom) && head.textContent.includes(k.nom) && head.textContent.includes("Tout le monde") && head.textContent.includes(E.fmtDate(S.now)), "en-tête : client, campagne, population, date");
+      assert(/^tableau-de-bord-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.png$/.test(ctx.fichier), `nom de fichier : ${ctx.fichier}`);
+      eq(A.dashExportContext(admin, { clientId: c.id }).titre, "Toutes les campagnes", "sans campagne choisie");
+      /* v1.12 : les 5 parties de « Ce que disent les réponses » dans l'image, une seule à l'écran. */
+      const parts = zone.querySelectorAll(".sig-part");
+      eq([...parts].map((x) => x.dataset.part), E.SECTIONS.map((x) => x.key), "5 parties rendues");
+      eq([...parts].filter((x) => getComputedStyle(x).display !== "none").length, 1, "écran : une seule partie visible");
+      eq(zone.querySelectorAll(".hbar").length, E.QUESTIONS.length, "toutes les questions présentes");
+      zone.classList.add("exporting");
+      assert(getComputedStyle(head).display !== "none", "en-tête visible pendant la capture");
+      eq([...parts].filter((x) => getComputedStyle(x).display !== "none").length, E.SECTIONS.length, "image : les 5 parties visibles");
+      zone.querySelectorAll(".table-wrap").forEach((tw) => eq(getComputedStyle(tw).overflowX, "visible", "image : tableau sans barre de défilement (bug du 21/12/2026)"));
+      parts.forEach((x) => assert(getComputedStyle(x.querySelector("h4")).display !== "none", `image : titre de la partie ${x.dataset.part}`));
+      zone.classList.remove("exporting");
+      assert(Math.abs(A.exportPixelRatio(1200, 5000) * A.exportPixelRatio(1200, 5000) * 1200 * 5000 - 16e6) < 1, "écran très long : résolution réduite à 16 Mpx");
+      eq(A.exportPixelRatio(800, 600), 3, "haute résolution : 3×");
+      assert(A.exportPixelRatio(1200, 20000) >= 1, "jamais sous 1×");
+      /* Superviseur : l'image est l'écran ; sélection masquée ⇒ aucune stat dans l'image. */
+      const sp = acc(S.db, "SUP_PRINCIPAL", "C1"); A.loginAs(sp.id);
+      const k1 = enCours(S.db, "C1");
+      S.ui.dash = { campaignId: k1.id, popKey: "antecedents", popValue: "Handicap psychique" };
+      A.go("dashboard", {});
+      const d = E.dashboard(S.db, sp, { ...S.ui.dash, clientId: "C1" }, S.now), z2 = app.querySelector("#dash-capture");
+      if (d && d.masked) { assert(z2 && z2.querySelector(".masked-card") && !z2.querySelector(".tiles, .group-grid, .hbars"), "sélection masquée : pas de stats dans l'image"); }
+      if (z2) { assert(!z2.textContent.includes("seuil d'anonymat (moins de 5) ne s'applique pas"), "superviseur : pas de vue sans seuil"); }
+    } finally {
+      S.db.log.length = saved.logLen;
+      Object.assign(S, { accountId: saved.accountId, mode: saved.mode, ui: saved.ui });
+      if (saved.mode === "app") { S.screen = saved.screen; S.params = saved.params; }
+      A.render();
+    }
+  });
+  test("Export PNG · alerte de seuil : cas de 1 à 4 bilans listés pour l'Admin Yodan, aucun pour un superviseur ; non bloquante, l'export confirmé est tracé", (db) => {
+    const admin = acc(db, "ADMIN_YODAN"), sp = acc(db, "SUP_PRINCIPAL", "C1");
+    let vus = 0;
+    db.campaigns.forEach((k) => {
+      const d = E.dashboard(db, admin, { clientId: k.clientId, campaignId: k.id }, NOW), low = E.thresholdBreaches(d);
+      if (d.masked) { return; }
+      low.forEach((x) => assert(x.total >= 1 && x.total < E.SEUIL_ANONYMAT, `${k.nom} / ${x.bloc} / ${x.label} : ${x.total} hors 1 à 4`));
+      const rows = d.groups.flatMap((g) => g.rows).filter((r) => r.total > 0 && r.total < E.SEUIL_ANONYMAT).length
+        + d.comparison.filter((c) => c.bilans > 0 && c.bilans < E.SEUIL_ANONYMAT).length + (d.kpis.bilans > 0 && d.kpis.bilans < E.SEUIL_ANONYMAT ? 1 : 0);
+      eq(low.length, rows, `${k.nom} : tous les cas sous le seuil sont listés`);
+      vus += low.length ? 1 : 0;
+    });
+    assert(vus > 0, "aucune vue Admin sous le seuil dans les données fictives : alerte non testée");
+    db.campaigns.filter((k) => k.clientId === "C1").forEach((k) => [{}, { popKey: "antecedents", popValue: "Handicap psychique" }].forEach((f) =>
+      eq(E.thresholdBreaches(E.dashboard(db, sp, { campaignId: k.id, ...f }, NOW)), [], `${k.nom} : superviseur, déjà masqué ⇒ pas d'alerte`)));
+    eq(E.thresholdBreaches(null), [], "accès refusé : pas d'alerte");
+    db.campaigns.forEach((k) => {
+      const d = E.dashboard(db, admin, { clientId: k.clientId, campaignId: k.id }, NOW), keys = E.GROUPS.filter((g) => g.defaut).map((g) => g.key);
+      const labels = E.GROUPS.filter((g) => !g.defaut).map((g) => g.label);
+      E.thresholdBreaches(d, keys).forEach((x) => assert(!labels.includes(x.bloc), `${k.nom} : groupe non affiché « ${x.bloc} » cité dans l'alerte`));
+    });
+  });
+  test("Export PNG · interface : la fenêtre d'alerte s'ouvre avant l'export Admin sous le seuil ; « Annuler » n'exporte rien", () => {
+    const A = window.APP, S = A.S;
+    const saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, ui: { ...S.ui, dash: { ...S.ui.dash } }, logLen: S.db.log.length };
+    try {
+      const admin = acc(S.db, "ADMIN_YODAN"); A.loginAs(admin.id);
+      S.ui.extraGroups = E.GROUPS.map((g) => g.key); /* tous les groupes affichés, donc dans l'image */
+      const k = S.db.campaigns.find((x) => { const d = E.dashboard(S.db, admin, { clientId: x.clientId, campaignId: x.id }, S.now); return d && E.thresholdBreaches(d, S.ui.extraGroups).length; });
+      assert(k, "campagne avec un cas sous le seuil");
+      S.ui.dash = { campaignId: k.id }; A.go("campaign", { campaignId: k.id });
+      const n = S.db.log.length;
+      A.ACT["dash-export"](document.querySelector('[data-act="dash-export"]'));
+      const m = document.getElementById("modal-root");
+      assert(m && m.textContent.includes("Seuil d'anonymat non respecté") && m.querySelector('[data-act="dash-export-ok"]') && m.querySelector('[data-act="modal-close"]'), "fenêtre d'alerte avec « Exporter quand même » et « Annuler »");
+      A.ACT["modal-close"]();
+      eq(S.db.log.length, n, "annulé : rien exporté ni tracé");
+    } finally {
+      S.modal = null; S.db.log.length = saved.logLen;
       Object.assign(S, { accountId: saved.accountId, mode: saved.mode, ui: saved.ui });
       if (saved.mode === "app") { S.screen = saved.screen; S.params = saved.params; }
       A.render();

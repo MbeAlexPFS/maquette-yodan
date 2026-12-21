@@ -154,6 +154,22 @@ fieldset.field { border: 0; padding: 0; margin: 0; }
 .filters { display: flex; flex-wrap: wrap; gap: .6rem .8rem; align-items: flex-end; margin-bottom: 1rem; }
 .filters .field { min-width: 150px; flex: 1 1 150px; max-width: 260px; }
 .filters .field input, .filters .field select { padding: .35rem .5rem; }
+/* v1.12 : export PNG du tableau de bord. L'en-tête (client, campagne, filtres, date) n'apparaît que dans l'image. */
+.export-head { display: none; }
+.dash-export-area.exporting { padding: 1.2rem 1.4rem; background: var(--y-bg); }
+.dash-export-area.exporting .export-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; border-bottom: 2px solid var(--y-primary); padding-bottom: .6rem; margin-bottom: 1rem; }
+.export-head h2 { margin: 0 0 .2rem; }
+.export-head p { margin: 0; }
+/* Éléments visibles seulement dans l'image (ex. les 5 parties de « Ce que disent les réponses », avec leur titre). */
+.export-only { display: none; }
+.dash-export-area.exporting .export-only { display: block; }
+.dash-export-area.exporting .sig-part + .sig-part { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid #e3e8ef; }
+.sig-part h4 { margin: 0 0 .2rem; color: var(--y-title, #002C4C); font-size: 1rem; }
+/* Image : pas de zone défilante (sinon tableau coupé et barres de défilement dans le PNG) ; les en-têtes peuvent passer à la ligne pour tenir dans la largeur. */
+.dash-export-area.exporting .table-wrap { overflow: visible; }
+.dash-export-area.exporting table.rt { table-layout: auto; }
+.dash-export-area.exporting .rt th { white-space: normal; }
+.seuil-list { margin: .2rem 0 1rem; padding-left: 1.2rem; max-height: 14rem; overflow: auto; }
 .filters .grow { margin-left: auto; display: flex; gap: .4rem; }
 
 /* Tableaux (deviennent des cartes en mobile) */

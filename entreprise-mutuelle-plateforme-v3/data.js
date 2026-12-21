@@ -1420,23 +1420,19 @@
     return out;
   }
 
-  function dashboardCsv(dash) {
-    const L = [["Indicateur", "Valeur"]];
-    const p = dash.participation;
-    L.push(["Effectif à la date de la campagne", p.effectif ?? ""], ["Personnes sélectionnées", p.selectionnes ?? ""], ["Personnes ayant répondu", p.repondu]);
-    if (dash.masked) { L.push(["Statistiques", "Masquées (moins de 5 réponses)"]); return toCsv(L); }
-    L.push(["Bilans terminés", dash.kpis.bilans], ["Satisfaisant", dash.kpis.VERT], ["Vigilance", dash.kpis.ORANGE], ["À prendre en charge", dash.kpis.ROUGE]);
-    /* v1.8.1 : pas de moyenne pour les signaux d'alerte (E), seulement leur répartition par zone (lignes suivantes). */
-    dash.dims.filter((d) => d.key !== "E").forEach((d) => L.push([`${d.label} (moyenne sur 100)`, d.moyenne ?? "", d.zone ? DIM_ZONE_LIB[d.zone] : "aucun bilan"]));
-    L.push([]); L.push(["Dimension", ...ZONES.flatMap((z) => [`${DIM_ZONE_LIB[z]} (bilans)`, `${DIM_ZONE_LIB[z]} (%)`])]);
-    dash.dims.forEach((d) => L.push([d.label, ...ZONES.flatMap((z) => [d.repartition[z].n, d.repartition[z].pct])]));
-    L.push([]); L.push(["Groupe", "Valeur", "Réponses", "Satisfaisant", "Vigilance", "À prendre en charge"]);
-    dash.groups.forEach((g) => g.rows.forEach((r) => L.push(r.masked ? [g.label, r.label, "moins de 5", "", "", ""] : [g.label, r.label, r.total, r.VERT, r.ORANGE, r.ROUGE])));
-    L.push([]); L.push(["Partie", "Question", "Réponses comptées", "Bilans concernés", "Part des bilans (%)"]);
-    dash.items.forEach((it) => L.push([DIMS.find((d) => d.key === it.part).label, it.text, it.defavLabels.join(" / "), it.n, it.taux]));
-    L.push([]); L.push(["Campagne", "Bilans", "Satisfaisant", "Vigilance", "À prendre en charge", "Bien-être moyen"]);
-    dash.comparison.forEach((c) => L.push(c.masked ? [c.nom, "moins de 5", "", "", "", ""] : [c.nom, c.bilans, c.VERT, c.ORANGE, c.ROUGE, c.bienEtre ?? ""]));
-    return toCsv(L);
+  /**
+   * v1.12 : cases du tableau de bord sous le seuil d'anonymat (1 à 4 bilans), dans une vue sans seuil (Admin Yodan).
+   * Sert à l'alerte avant l'export PNG : non bloquante. Vide pour une vue avec seuil (déjà masquée) ou sans bilan.
+   * `groupKeys` (facultatif) : groupes affichés, donc présents dans l'image ; par défaut tous.
+   * @returns {{ bloc: string, label: string, total: number }[]}
+   */
+  function thresholdBreaches(dash, groupKeys = null) {
+    if (!dash || dash.threshold || dash.masked) { return []; }
+    const low = (n) => n > 0 && n < SEUIL_ANONYMAT, out = [];
+    if (low(dash.kpis.bilans)) { out.push({ bloc: "Sélection", label: "Bilans terminés", total: dash.kpis.bilans }); }
+    dash.groups.filter((g) => !groupKeys || groupKeys.includes(g.key)).forEach((g) => g.rows.forEach((r) => { if (low(r.total)) { out.push({ bloc: g.label, label: r.label, total: r.total }); } }));
+    dash.comparison.forEach((c) => { if (low(c.bilans)) { out.push({ bloc: "Comparaison des campagnes", label: c.nom, total: c.bilans }); } });
+    return out;
   }
   function toCsv(rows) { return rows.map((r) => r.map((v) => { const s = String(v ?? ""); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(";")).join("\r\n"); }
 
@@ -1756,7 +1752,7 @@
     saveAvis, validateAvis, avisErrors, psyRows, psychologueErrors, createPsychologue, psychologueStats, setCampaignPsychologues,
     unitDomain, campaignDomains, unitsForEmail, holderOf, inviteesWithHolder, createYodanAdmin, setYodanAdminActive, yodanAdminErrors,
     clientErrors, checkUnitRows, unitRowsFromText, parseUnitList, listTemplate, checkInviteeRows, inviteeRowsFromText, DIM_SEUILS, DIM_ECHELLE, DIM_ZONE_LIB, DIM_LECTURE, dimZone, dimBands, checkParticipantAccess, profileErrors, submitResponse, parseInviteeList, createCampaign, campaignLink, newPseudo,
-    allowedUnits, dashboard, dashboardCsv, toCsv, participantRows, careRows, generate,
+    allowedUnits, dashboard, thresholdBreaches, toCsv, participantRows, careRows, generate,
     NOW0: Date.UTC(2026, 10, 24, 9, 0),
   };
 })();

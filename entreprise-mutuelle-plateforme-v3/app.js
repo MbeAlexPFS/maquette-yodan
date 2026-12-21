@@ -864,9 +864,15 @@
       <label class="field"><span>Campagne</span><select data-filter="dash.campaignId"><option value="">Toutes les campagnes</option>${S.db.campaigns.filter((k) => k.clientId === c.id).sort((x, y) => E.day(y.start) - E.day(x.start)).map((k) => opt(k.id, k.nom, f.campaignId)).join("")}</select></label>
       <label class="field"><span>Population</span><select data-filter="dash.popKey"><option value="">Tout le monde</option>${E.GROUPS.map((x) => opt(x.key, x.label, f.popKey)).join("")}</select></label>
       ${g ? `<label class="field"><span>${esc(g.label)}</span><select data-filter="dash.popValue"><option value="">Choisir…</option>${g.values.map((v) => opt(v, v, f.popValue)).join("")}</select></label>` : ""}
-      <div class="grow"><button class="btn ghost" type="button" data-act="dash-export">Exporter (tableur)</button></div>
+      <div class="grow"><button class="btn ghost" type="button" data-act="dash-export"${d ? "" : " disabled"}>Exporter en image (PNG)</button></div>
     </div>`;
     if (!d) { return filters + '<div class="banner err">Accès refusé.</div>'; }
+    /* v1.12 : zone capturée par « Exporter en image (PNG) ». En-tête visible seulement dans l'image (les filtres n'y sont pas) ; `.no-export` = commandes exclues. */
+    const ctx = dashExportContext(a, f);
+    const head = `<div class="export-head"><div><p class="eyebrow">${esc(ctx.eyebrow)}</p><h2>${esc(ctx.titre)}</h2>
+      <p class="small">${ctx.filtres.map((x) => `${esc(x[0])} : <strong>${esc(x[1])}</strong>`).join(" · ")}</p></div>
+      <p class="small muted">Exporté le ${esc(ctx.date)} · données agrégées</p></div>`;
+    const area = (html) => `${filters}<div class="dash-export-area" id="dash-capture">${head}${html}</div>`;
     const p = d.participation, kf = f.campaignId ? camp(f.campaignId) : null;
     const effLabel = f.unitId ? `Effectif de la ${W.one} à la date de la campagne`
       : kf && kf.unitIds && kf.unitIds.length ? `Effectif des ${W.many} ciblées à la date de la campagne`
@@ -876,7 +882,7 @@
       <div class="card"><div class="v">${p.selectionnes ?? "—"}</div><div class="l">Personnes sélectionnées${p.selectionnes == null ? ` (la liste n'est pas répartie par ${W.one})` : ""}</div></div>
       <div class="card"><div class="v">${p.repondu}${p.taux != null ? ` <span class="small muted">(${String(p.taux).replace(".", ",")} % de l'effectif)</span>` : ""}</div><div class="l">Personnes ayant répondu</div></div>
       <div class="card"><div class="v">${p.horsListe}</div><div class="l">dont hors liste</div></div></div>`;
-    if (d.masked) { return filters + part + `<div class="card masked-card"><h3>Statistiques masquées</h3><p class="muted">Moins de ${E.SEUIL_ANONYMAT} réponses pour cette sélection : les résultats ne sont pas affichés, pour qu'aucune personne ne puisse être reconnue.</p></div>`; }
+    if (d.masked) { return area(part + `<div class="card masked-card"><h3>Statistiques masquées</h3><p class="muted">Moins de ${E.SEUIL_ANONYMAT} réponses pour cette sélection : les résultats ne sont pas affichés, pour qu'aucune personne ne puisse être reconnue.</p></div>`); }
     const K = d.kpis, tot = K.bilans || 1;
     const tiles = `<div class="tiles">
       <div class="tile"><div class="v">${K.bilans}</div><div class="l">Bilans terminés</div></div>
@@ -893,17 +899,23 @@
     const dims = `<div class="dims">${d.dims.filter((x) => x.key !== "E").map((x) => dimGauge(x)).join("")}
       <p class="small muted dims-note">Bien-être et vécu au travail : plus c'est haut, mieux c'est. Stress et épuisement : plus c'est bas, mieux c'est.</p></div>`;
     /* « Ce que disent les réponses » (v1.6) : part des bilans ayant donné une des réponses les plus défavorables (1 sur 3 choix, 2 à partir de 4), question par question. */
-    const pk = S.ui.dashPart || "A", sec = E.SECTIONS.find((x) => x.key === pk), its = d.items.filter((x) => x.part === pk);
-    const sameLabels = its.every((x) => x.defavLabels.join("|") === its[0].defavLabels.join("|"));
-    const signals = `<div class="card"><h3>Ce que disent les réponses</h3>
-      <p class="small muted" style="margin-top:-.3rem">Pour chaque question : part des ${K.bilans} bilans ayant choisi la réponse la plus défavorable (questions à 3 choix) ou l'une des 2 plus défavorables (4 choix ou plus). Mêmes bilans que les chiffres ci-dessus.</p>
-      <div class="chips" role="group" aria-label="Partie du questionnaire">${E.SECTIONS.map((x) => `<button type="button" data-act="dash-part" data-part="${x.key}" aria-pressed="${x.key === pk}">${x.key}. ${esc(x.titre)}</button>`).join("")}</div>
+    /* v1.12 : les 5 parties sont rendues ; l'écran n'affiche que la partie choisie, l'image (export PNG) les montre toutes, chacune avec son titre. */
+    const pk = S.ui.dashPart || "A";
+    const partBlock = (sec) => {
+      const its = d.items.filter((x) => x.part === sec.key);
+      const sameLabels = its.every((x) => x.defavLabels.join("|") === its[0].defavLabels.join("|"));
+      return `<div class="sig-part${sec.key === pk ? "" : " export-only"}" data-part="${sec.key}"><h4 class="export-only">${sec.key}. ${esc(sec.titre)}</h4>
       ${sameLabels ? `<p class="small" style="margin:.6rem 0 .2rem">Réponses comptées : <strong>${esc(its[0].defavLabels.map((l) => `« ${l} »`).join(" ou "))}</strong></p>` : ""}
       <div class="hbars">${its.map((x) => `<div class="hbar" title="${esc(`${x.n} bilans sur ${K.bilans}`)}"><div class="t">${esc(x.text)}${sameLabels ? "" : `<span class="small muted"> · ${esc(x.defavLabels.map((l) => `« ${l} »`).join(" ou "))}</span>`}</div>
         <div class="track" role="img" aria-label="${esc(`${x.taux} % (${x.n} bilans sur ${K.bilans})`)}"><span class="fill" style="width:${x.taux}%"></span></div><span class="v">${x.taux} %<span class="small muted"> · ${x.n}</span></span></div>`).join("")}</div>
       <p class="small muted" style="margin:.5rem 0 0">Partie « ${esc(sec.titre)} ». Indicateur collectif : il ne désigne personne et ne remplace pas l'entretien.</p></div>`;
-    const shown = E.GROUPS.filter((x) => x.defaut || S.ui.extraGroups.includes(x.key)).map((x) => x.key);
-    const groups = `<div class="chips" role="group" aria-label="Groupes affichés">${E.GROUPS.map((x) => `<button type="button" data-act="group-toggle" data-key="${x.key}" aria-pressed="${shown.includes(x.key)}">${esc(x.label)}</button>`).join("")}</div>
+    };
+    const signals = `<div class="card"><h3>Ce que disent les réponses</h3>
+      <p class="small muted" style="margin-top:-.3rem">Pour chaque question : part des ${K.bilans} bilans ayant choisi la réponse la plus défavorable (questions à 3 choix) ou l'une des 2 plus défavorables (4 choix ou plus). Mêmes bilans que les chiffres ci-dessus.</p>
+      <div class="chips no-export" role="group" aria-label="Partie du questionnaire">${E.SECTIONS.map((x) => `<button type="button" data-act="dash-part" data-part="${x.key}" aria-pressed="${x.key === pk}">${x.key}. ${esc(x.titre)}</button>`).join("")}</div>
+      ${E.SECTIONS.map(partBlock).join("")}</div>`;
+    const shown = shownGroupKeys();
+    const groups = `<div class="chips no-export" role="group" aria-label="Groupes affichés">${E.GROUPS.map((x) => `<button type="button" data-act="group-toggle" data-key="${x.key}" aria-pressed="${shown.includes(x.key)}">${esc(x.label)}</button>`).join("")}</div>
       <div class="group-grid">${d.groups.filter((x) => shown.includes(x.key)).map((grp) => `<div class="card"><h3>${esc(grp.label)}</h3>
         ${grp.rows.map((r) => r.masked
           ? `<div class="grow-row"><span>${esc(r.label)}</span><div class="stack masked" title="Moins de ${E.SEUIL_ANONYMAT} réponses"></div><span class="small muted">&lt; 5</span></div>`
@@ -914,12 +926,53 @@
       ${d.comparison.map((x) => x.masked ? `<tr>${td("Campagne", esc(x.nom))}${td("Bilans", '<span class="muted">moins de 5</span>', "num")}${td("Satisfaisant", "—", "num")}${td("Vigilance", "—", "num")}${td("À prendre en charge", "—", "num")}${td("Bien-être moyen", "—", "num")}</tr>`
         : `<tr${x.campaignId === f.campaignId ? ' style="font-weight:700"' : ""}>${td("Campagne", esc(x.nom))}${td("Bilans", x.bilans, "num")}${td("Satisfaisant", x.VERT, "num")}${td("Vigilance", x.ORANGE, "num")}${td("À prendre en charge", x.ROUGE, "num")}${td("Bien-être moyen", x.bienEtre ?? "—", "num")}</tr>`).join("")}
     </tbody></table></div></div>`;
-    return `${filters}${!d.threshold ? '<div class="banner small">Vue Admin Yodan : le seuil d\'anonymat (moins de 5) ne s\'applique pas.</div>' : ""}${tiles}${part}
+    return area(`${!d.threshold ? '<div class="banner small">Vue Admin Yodan : le seuil d\'anonymat (moins de 5) ne s\'applique pas.</div>' : ""}${tiles}${part}
       <div class="dash-row"><div class="card"><h3>Profils</h3>${donut}</div><div class="dash-col"><div class="card dims-card"><h3>Dimensions (moyenne sur 100)</h3>${dims}</div>
         ${alertCard(d.dims.find((x) => x.key === "E"))}</div></div>
       ${signals}
-      <h2>Par groupe</h2>${groups}${comp}`;
+      <h2>Par groupe</h2>${groups}${comp}`);
   }
+
+  /** Groupes affichés (par défaut + pastilles activées) : ce sont eux qui figurent dans l'image exportée. */
+  const shownGroupKeys = () => E.GROUPS.filter((x) => x.defaut || S.ui.extraGroups.includes(x.key)).map((x) => x.key);
+  const dashClientId = (a) => (a.role === "ADMIN_YODAN" ? camp(S.params.campaignId).clientId : a.clientId);
+  /** Export PNG du tableau de bord (zone #dash-capture, sans `.no-export`). `belowSeuil` : export confirmé malgré l'alerte de seuil (tracé). */
+  function exportDashboardPng(a, clientId, el, belowSeuil) {
+    const node = $("#dash-capture");
+    if (!node) { return; }
+    if (!window.htmlToImage) { toast("Export indisponible : la bibliothèque d'image n'a pas pu être chargée (connexion ?).", true); return; }
+    const ctx = dashExportContext(a, { ...S.ui.dash, clientId });
+    const label = el ? el.textContent : "";
+    if (el) { el.disabled = true; el.textContent = "Préparation de l'image…"; }
+    node.classList.add("exporting");
+    const w = node.scrollWidth, h = node.scrollHeight;
+    return window.htmlToImage.toPng(node, {
+      pixelRatio: exportPixelRatio(w, h), width: w, height: h, cacheBust: true,
+      backgroundColor: getComputedStyle($("#app")).backgroundColor || "#ffffff",
+      filter: (n) => !(n.classList && n.classList.contains("no-export")),
+    }).then((url) => {
+      const link = document.createElement("a"); link.href = url; link.download = ctx.fichier; document.body.appendChild(link); link.click(); link.remove();
+      log(`Export image (PNG) du tableau de bord (agrégé${belowSeuil ? ", sous le seuil d'anonymat : alerte acceptée" : ""})`, ctx.titre, clientId);
+    }).catch(() => toast("L'image n'a pas pu être générée. Réessayez, ou utilisez un autre navigateur.", true))
+      .finally(() => { node.classList.remove("exporting"); if (el && el.isConnected) { el.disabled = false; el.textContent = label; } });
+  }
+
+  /** En-tête de l'image exportée : remplace les filtres, absents de l'image. */
+  function dashExportContext(a, f) {
+    const c = client(f.clientId), W = E.UNIT_WORD[c.type], g = f.popKey ? E.GROUPS.find((x) => x.key === f.popKey) : null;
+    const kf = f.campaignId ? camp(f.campaignId) : null;
+    return {
+      eyebrow: `${c.nom} · Tableau de bord`,
+      titre: kf ? kf.nom : "Toutes les campagnes",
+      filtres: [[W.One, f.unitId ? unitName(c.id, f.unitId) : a.role === "SUP_SECONDAIRE" ? "Toutes mes régions/entreprises" : "Toutes"],
+        ["Population", g ? `${g.label}${f.popValue ? ` = ${f.popValue}` : ""}` : "Tout le monde"]],
+      date: E.fmtDate(S.now),
+      fichier: `tableau-de-bord-${String(kf ? kf.nom : c.nom).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${E.isoDate(S.now)}.png`,
+    };
+  }
+
+  /** Taille de pixel de l'image : 3× (haute résolution), réduite si besoin pour rester sous ~16 millions de pixels (limite des canvas sur iOS). */
+  function exportPixelRatio(w, h) { return Math.max(1, Math.min(3, Math.sqrt(16e6 / Math.max(1, w * h)))); }
 
   /** Liste des participants d'une campagne. `psy` : vue du psychologue (mêmes colonnes, sans « Sans réponse », ni export, ni relance). */
   function participantsBlock(k, { psy = false } = {}) {
@@ -1450,10 +1503,21 @@
       const d = S.ui.cf, type = d.id ? client(d.id).type : d.type;
       download(`modele-${type === "M" ? "regions" : "directions"}.csv`, E.listTemplate("units", type));
     },
-    "dash-export"() {
-      const a = me(), clientId = a.role === "ADMIN_YODAN" ? camp(S.params.campaignId).clientId : a.clientId;
-      const d = E.dashboard(S.db, a, { ...S.ui.dash, clientId }, S.now);
-      download("tableau-de-bord.csv", E.dashboardCsv(d)); log("Export tableur du tableau de bord (agrégé)", "", clientId);
+    /** v1.12 : sous le seuil d'anonymat (vue Admin Yodan), une fenêtre prévient avant l'export ; non bloquante (« Exporter quand même »). */
+    "dash-export"(el) {
+      const a = me(), clientId = dashClientId(a);
+      const low = E.thresholdBreaches(E.dashboard(S.db, a, { ...S.ui.dash, clientId }, S.now), shownGroupKeys());
+      if (!low.length) { return exportDashboardPng(a, clientId, el, false); }
+      const max = 8;
+      openModal(`<h2>Seuil d'anonymat non respecté</h2>
+        <p>Cette image contient <strong>${plural(low.length, "groupe")} de moins de ${E.SEUIL_ANONYMAT} personnes</strong>. Le client ne les voit pas dans son tableau de bord : une personne pourrait y être reconnue. Vérifiez à qui l'image sera transmise.</p>
+        <ul class="small seuil-list">${low.slice(0, max).map((x) => `<li>${esc(x.bloc)} · ${esc(x.label)} : ${x.total}</li>`).join("")}${low.length > max ? `<li>et ${low.length - max} autre(s)</li>` : ""}</ul>
+        <div class="form-actions"><button type="button" class="btn ghost" data-act="modal-close">Annuler</button><button type="button" class="btn" data-act="dash-export-ok">Exporter quand même</button></div>`);
+    },
+    "dash-export-ok"() {
+      closeModal();
+      const a = me();
+      return exportDashboardPng(a, dashClientId(a), $('[data-act="dash-export"]'), true);
     },
     "parts-export"(el) {
       const k = camp(el.dataset.id), rows = S.ui.lastParticipantRows || [], mut = client(k.clientId).type === "M";
@@ -1883,5 +1947,5 @@
     renderTestsBox();
   }
 
-  window.APP = { boot, S, render, go, loginAs, ACT, FORMS, PRESETS, dashboardBlock };
+  window.APP = { boot, S, render, go, loginAs, ACT, FORMS, PRESETS, dashboardBlock, dashExportContext, exportPixelRatio, exportDashboardPng };
 })();
