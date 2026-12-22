@@ -1240,7 +1240,7 @@ function runTests() {
       A.render();
     }
   });
-  test("Export PNG · la zone capturée contient toutes les stats affichées, sans filtres ni commandes ; en-tête = client, campagne, filtres, date ; superviseur : même seuil d'anonymat", () => {
+  test("Export PDF · une section par bloc de stats, dans l'ordre de l'écran, sans filtres ni commandes ; en-tête = client, campagne, filtres, date ; superviseur : même seuil d'anonymat", () => {
     const A = window.APP, S = A.S;
     const saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, ui: { ...S.ui, dash: { ...S.ui.dash } }, logLen: S.db.log.length };
     const app = document.getElementById("app");
@@ -1251,16 +1251,23 @@ function runTests() {
       A.go("campaign", { campaignId: k.id });
       const zone = app.querySelector("#dash-capture"), btn = app.querySelector('[data-act="dash-export"]');
       assert(zone, "zone d'export présente");
-      eq(btn.textContent.trim(), "Exporter en image (PNG)", "bouton renommé");
+      eq(btn.textContent.trim(), "Exporter en PDF", "bouton renommé (v1.13)");
       assert(!app.querySelector('[data-act="dash-export"]').textContent.includes("tableur"), "plus d'export tableur");
       assert(!zone.contains(btn) && !zone.querySelector("select, input, .filters"), "filtres et bouton hors de l'image");
       [".tiles", ".particip", ".donut-wrap", ".dims", ".hbars", ".group-grid", "table.rt"].forEach((sel) => assert(zone.querySelector(sel), `stat ${sel} dans l'image`));
       zone.querySelectorAll("button").forEach((b) => assert(b.closest(".no-export"), `commande exclue de l'image : « ${b.textContent.trim()} »`));
+      /* v1.13 : sections du PDF. */
+      const secs = [...zone.querySelectorAll("[data-pdf]")], names = secs.map((x) => x.dataset.pdf);
+      eq(names, ["avertissement", "chiffres-cles", "participation", "profils-dimensions", "reponses-intro", ...E.SECTIONS.map((x) => `reponses-${x.key}`), "groupes", "comparaison"], "sections dans l'ordre de l'écran (vue Admin)");
+      secs.forEach((x) => assert(!x.parentElement.closest("[data-pdf]"), `section ${x.dataset.pdf} : pas imbriquée dans une autre (sinon capturée deux fois)`));
+      [".tiles", ".particip", ".donut-wrap", ".dims", ".hbars", ".group-grid", "table.rt"].forEach((sel) => zone.querySelectorAll(sel).forEach((e) => assert(e.closest("[data-pdf]"), `${sel} dans une section du PDF`)));
+      assert(!zone.querySelector(".export-head").closest("[data-pdf]"), "en-tête à part (répété sur chaque page)");
+      assert(/style:\s*\{\s*margin:\s*"0"\s*\}/.test(String(A.exportDashboardPdf)), "capture : marge de la section annulée (bug du 22/12/2026 : bas des parties B à E coupé)");
       const head = zone.querySelector(".export-head");
       assert(head && getComputedStyle(head).display === "none", "en-tête caché à l'écran");
       const c = E.byId(S.db.clients, k.clientId), ctx = A.dashExportContext(admin, { ...S.ui.dash, clientId: c.id });
       assert(head.textContent.includes(c.nom) && head.textContent.includes(k.nom) && head.textContent.includes("Tout le monde") && head.textContent.includes(E.fmtDate(S.now)), "en-tête : client, campagne, population, date");
-      assert(/^tableau-de-bord-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.png$/.test(ctx.fichier), `nom de fichier : ${ctx.fichier}`);
+      assert(/^tableau-de-bord-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.pdf$/.test(ctx.fichier), `nom de fichier : ${ctx.fichier}`);
       eq(A.dashExportContext(admin, { clientId: c.id }).titre, "Toutes les campagnes", "sans campagne choisie");
       /* v1.12 : les 5 parties de « Ce que disent les réponses » dans l'image, une seule à l'écran. */
       const parts = zone.querySelectorAll(".sig-part");
@@ -1272,6 +1279,11 @@ function runTests() {
       eq([...parts].filter((x) => getComputedStyle(x).display !== "none").length, E.SECTIONS.length, "image : les 5 parties visibles");
       zone.querySelectorAll(".table-wrap").forEach((tw) => eq(getComputedStyle(tw).overflowX, "visible", "image : tableau sans barre de défilement (bug du 21/12/2026)"));
       parts.forEach((x) => assert(getComputedStyle(x.querySelector("h4")).display !== "none", `image : titre de la partie ${x.dataset.part}`));
+      /* v1.13 : mise en page A4 réelle des sections mesurées pendant la capture. */
+      const box = zone.getBoundingClientRect(), padL = parseFloat(getComputedStyle(zone).paddingLeft), cw = zone.clientWidth - 2 * padL;
+      const L = A.pdfLayout(secs.map((e) => { const r = e.getBoundingClientRect(); return { x: r.left - box.left - padL, w: r.width, h: r.height }; }), cw, head.getBoundingClientRect().height);
+      eq(L.pages.flat().map((x) => x.index), secs.map((_, i) => i), "PDF : chaque section placée une fois, dans l'ordre");
+      assert(L.pages.length >= 2, `PDF : plusieurs pages (${L.pages.length})`);
       zone.classList.remove("exporting");
       assert(Math.abs(A.exportPixelRatio(1200, 5000) * A.exportPixelRatio(1200, 5000) * 1200 * 5000 - 16e6) < 1, "écran très long : résolution réduite à 16 Mpx");
       eq(A.exportPixelRatio(800, 600), 3, "haute résolution : 3×");
@@ -1291,7 +1303,25 @@ function runTests() {
       A.render();
     }
   });
-  test("Export PNG · alerte de seuil : cas de 1 à 4 bilans listés pour l'Admin Yodan, aucun pour un superviseur ; non bloquante, l'export confirmé est tracé", (db) => {
+  test("Export PDF · mise en page A4 : sections jamais coupées ni superposées, dans les marges, même échelle ; section plus haute qu'une page réduite pour tenir", () => {
+    const A = window.APP, P = A.PDF_PAGE;
+    const secs = [{ x: 0, w: 1000, h: 120 }, { x: 0, w: 1000, h: 400 }, { x: 0, w: 1000, h: 900 }, { x: 20, w: 960, h: 3000 }, { x: 0, w: 1000, h: 60 }, { x: 0, w: 480, h: 50 }];
+    const L = A.pdfLayout(secs, 1000, 80);
+    const top = P.margin + L.headH + P.gap, bottom = P.h - P.margin - P.foot;
+    eq(L.pages.flat().map((x) => x.index), secs.map((_, i) => i), "chaque section une fois, dans l'ordre");
+    L.pages.forEach((items, pi) => items.forEach((it, j) => {
+      assert(it.y >= top - 1e-6 && it.y + it.h <= bottom + 1e-6, `page ${pi + 1} / section ${it.index} : dans la page (pas coupée)`);
+      assert(it.x >= P.margin - 1e-6 && it.x + it.w <= P.w - P.margin + 1e-6, `section ${it.index} : dans les marges`);
+      if (j) { const prev = items[j - 1]; assert(it.y >= prev.y + prev.h - 1e-6, `page ${pi + 1} : sections ${prev.index} et ${it.index} sans chevauchement`); }
+    }));
+    const it0 = L.pages[0][0];
+    assert(Math.abs(it0.w / secs[0].w - L.scale) < 1e-9 && Math.abs(L.pages.flat()[5].w / secs[5].w - L.scale) < 1e-9, "même échelle pour les sections normales");
+    const big = L.pages.flat().find((x) => x.index === 3);
+    assert(Math.abs(big.h - (bottom - top)) < 1e-6 && big.w < secs[3].w * L.scale, "section trop haute : réduite à la hauteur d'une page");
+    assert(Math.abs(big.x + big.w / 2 - P.w / 2) < 1e-6, "section réduite : centrée");
+    eq(L.pages.find((p) => p.some((x) => x.index === 3)).length, 1, "section réduite : seule sur sa page");
+  });
+  test("Export PDF · alerte de seuil : cas de 1 à 4 bilans listés pour l'Admin Yodan, aucun pour un superviseur ; non bloquante, l'export confirmé est tracé", (db) => {
     const admin = acc(db, "ADMIN_YODAN"), sp = acc(db, "SUP_PRINCIPAL", "C1");
     let vus = 0;
     db.campaigns.forEach((k) => {
@@ -1313,7 +1343,7 @@ function runTests() {
       E.thresholdBreaches(d, keys).forEach((x) => assert(!labels.includes(x.bloc), `${k.nom} : groupe non affiché « ${x.bloc} » cité dans l'alerte`));
     });
   });
-  test("Export PNG · interface : la fenêtre d'alerte s'ouvre avant l'export Admin sous le seuil ; « Annuler » n'exporte rien", () => {
+  test("Export PDF · interface : la fenêtre d'alerte s'ouvre avant l'export Admin sous le seuil ; « Annuler » n'exporte rien", () => {
     const A = window.APP, S = A.S;
     const saved = { accountId: S.accountId, mode: S.mode, screen: S.screen, params: S.params, ui: { ...S.ui, dash: { ...S.ui.dash } }, logLen: S.db.log.length };
     try {

@@ -864,10 +864,14 @@
       <label class="field"><span>Campagne</span><select data-filter="dash.campaignId"><option value="">Toutes les campagnes</option>${S.db.campaigns.filter((k) => k.clientId === c.id).sort((x, y) => E.day(y.start) - E.day(x.start)).map((k) => opt(k.id, k.nom, f.campaignId)).join("")}</select></label>
       <label class="field"><span>Population</span><select data-filter="dash.popKey"><option value="">Tout le monde</option>${E.GROUPS.map((x) => opt(x.key, x.label, f.popKey)).join("")}</select></label>
       ${g ? `<label class="field"><span>${esc(g.label)}</span><select data-filter="dash.popValue"><option value="">Choisir…</option>${g.values.map((v) => opt(v, v, f.popValue)).join("")}</select></label>` : ""}
-      <div class="grow"><button class="btn ghost" type="button" data-act="dash-export"${d ? "" : " disabled"}>Exporter en image (PNG)</button></div>
+      <div class="grow"><button class="btn ghost" type="button" data-act="dash-export"${d ? "" : " disabled"}>Exporter en PDF</button></div>
     </div>`;
     if (!d) { return filters + '<div class="banner err">Accès refusé.</div>'; }
-    /* v1.12 : zone capturée par « Exporter en image (PNG) ». En-tête visible seulement dans l'image (les filtres n'y sont pas) ; `.no-export` = commandes exclues. */
+    /*
+     * v1.13 : « Exporter en PDF ». Chaque bloc `[data-pdf]` est capturé séparément (une image par section), puis les sections sont
+     * empilées dans un PDF A4 sans jamais être coupées. L'en-tête (client, campagne, filtres, date) est répété en haut de chaque page ;
+     * `.no-export` = commandes exclues (filtres, boutons, pastilles).
+     */
     const ctx = dashExportContext(a, f);
     const head = `<div class="export-head"><div><p class="eyebrow">${esc(ctx.eyebrow)}</p><h2>${esc(ctx.titre)}</h2>
       <p class="small">${ctx.filtres.map((x) => `${esc(x[0])} : <strong>${esc(x[1])}</strong>`).join(" · ")}</p></div>
@@ -877,14 +881,14 @@
     const effLabel = f.unitId ? `Effectif de la ${W.one} à la date de la campagne`
       : kf && kf.unitIds && kf.unitIds.length ? `Effectif des ${W.many} ciblées à la date de la campagne`
       : a.role === "SUP_SECONDAIRE" ? "Effectif de vos régions/entreprises à la date de la campagne" : "Effectif global à la date de la campagne";
-    const part = `<div class="particip">
+    const part = `<div class="particip" data-pdf="participation">
       <div class="card"><div class="v">${p.effectif ?? "—"}</div><div class="l">${effLabel}${p.effectif == null ? (f.campaignId ? ` (effectif non saisi pour ${f.unitId ? `cette ${W.one}` : `ces ${W.many}`} à cette date)` : " (choisir une campagne)") : ""}</div></div>
       <div class="card"><div class="v">${p.selectionnes ?? "—"}</div><div class="l">Personnes sélectionnées${p.selectionnes == null ? ` (la liste n'est pas répartie par ${W.one})` : ""}</div></div>
       <div class="card"><div class="v">${p.repondu}${p.taux != null ? ` <span class="small muted">(${String(p.taux).replace(".", ",")} % de l'effectif)</span>` : ""}</div><div class="l">Personnes ayant répondu</div></div>
       <div class="card"><div class="v">${p.horsListe}</div><div class="l">dont hors liste</div></div></div>`;
-    if (d.masked) { return area(part + `<div class="card masked-card"><h3>Statistiques masquées</h3><p class="muted">Moins de ${E.SEUIL_ANONYMAT} réponses pour cette sélection : les résultats ne sont pas affichés, pour qu'aucune personne ne puisse être reconnue.</p></div>`); }
+    if (d.masked) { return area(part + `<div class="card masked-card" data-pdf="masque"><h3>Statistiques masquées</h3><p class="muted">Moins de ${E.SEUIL_ANONYMAT} réponses pour cette sélection : les résultats ne sont pas affichés, pour qu'aucune personne ne puisse être reconnue.</p></div>`); }
     const K = d.kpis, tot = K.bilans || 1;
-    const tiles = `<div class="tiles">
+    const tiles = `<div class="tiles" data-pdf="chiffres-cles">
       <div class="tile"><div class="v">${K.bilans}</div><div class="l">Bilans terminés</div></div>
       <div class="tile VERT"><div class="v">${K.VERT}</div><div class="l">Satisfaisant</div></div>
       <div class="tile ORANGE"><div class="v">${K.ORANGE}</div><div class="l">Vigilance</div></div>
@@ -899,19 +903,19 @@
     const dims = `<div class="dims">${d.dims.filter((x) => x.key !== "E").map((x) => dimGauge(x)).join("")}
       <p class="small muted dims-note">Bien-être et vécu au travail : plus c'est haut, mieux c'est. Stress et épuisement : plus c'est bas, mieux c'est.</p></div>`;
     /* « Ce que disent les réponses » (v1.6) : part des bilans ayant donné une des réponses les plus défavorables (1 sur 3 choix, 2 à partir de 4), question par question. */
-    /* v1.12 : les 5 parties sont rendues ; l'écran n'affiche que la partie choisie, l'image (export PNG) les montre toutes, chacune avec son titre. */
+    /* v1.12 : les 5 parties sont rendues ; l'écran n'affiche que la partie choisie, le PDF les montre toutes (une section par partie), chacune avec son titre. */
     const pk = S.ui.dashPart || "A";
     const partBlock = (sec) => {
       const its = d.items.filter((x) => x.part === sec.key);
       const sameLabels = its.every((x) => x.defavLabels.join("|") === its[0].defavLabels.join("|"));
-      return `<div class="sig-part${sec.key === pk ? "" : " export-only"}" data-part="${sec.key}"><h4 class="export-only">${sec.key}. ${esc(sec.titre)}</h4>
+      return `<div class="sig-part${sec.key === pk ? "" : " export-only"}" data-part="${sec.key}" data-pdf="reponses-${sec.key}"><h4 class="export-only">${sec.key}. ${esc(sec.titre)}</h4>
       ${sameLabels ? `<p class="small" style="margin:.6rem 0 .2rem">Réponses comptées : <strong>${esc(its[0].defavLabels.map((l) => `« ${l} »`).join(" ou "))}</strong></p>` : ""}
       <div class="hbars">${its.map((x) => `<div class="hbar" title="${esc(`${x.n} bilans sur ${K.bilans}`)}"><div class="t">${esc(x.text)}${sameLabels ? "" : `<span class="small muted"> · ${esc(x.defavLabels.map((l) => `« ${l} »`).join(" ou "))}</span>`}</div>
         <div class="track" role="img" aria-label="${esc(`${x.taux} % (${x.n} bilans sur ${K.bilans})`)}"><span class="fill" style="width:${x.taux}%"></span></div><span class="v">${x.taux} %<span class="small muted"> · ${x.n}</span></span></div>`).join("")}</div>
       <p class="small muted" style="margin:.5rem 0 0">Partie « ${esc(sec.titre)} ». Indicateur collectif : il ne désigne personne et ne remplace pas l'entretien.</p></div>`;
     };
-    const signals = `<div class="card"><h3>Ce que disent les réponses</h3>
-      <p class="small muted" style="margin-top:-.3rem">Pour chaque question : part des ${K.bilans} bilans ayant choisi la réponse la plus défavorable (questions à 3 choix) ou l'une des 2 plus défavorables (4 choix ou plus). Mêmes bilans que les chiffres ci-dessus.</p>
+    const signals = `<div class="card"><div data-pdf="reponses-intro"><h3>Ce que disent les réponses</h3>
+      <p class="small muted" style="margin-top:-.3rem">Pour chaque question : part des ${K.bilans} bilans ayant choisi la réponse la plus défavorable (questions à 3 choix) ou l'une des 2 plus défavorables (4 choix ou plus). Mêmes bilans que les chiffres ci-dessus.</p></div>
       <div class="chips no-export" role="group" aria-label="Partie du questionnaire">${E.SECTIONS.map((x) => `<button type="button" data-act="dash-part" data-part="${x.key}" aria-pressed="${x.key === pk}">${x.key}. ${esc(x.titre)}</button>`).join("")}</div>
       ${E.SECTIONS.map(partBlock).join("")}</div>`;
     const shown = shownGroupKeys();
@@ -922,42 +926,101 @@
           : `<div class="grow-row"><span>${esc(r.label)}</span><div class="stack" aria-label="${esc(`${r.label} : ${r.VERT} satisfaisant, ${r.ORANGE} vigilance, ${r.ROUGE} à prendre en charge`)}">${r.total ? E.ZONES.map((z) => `<span class="s-${z}" style="width:${(r[z] / r.total) * 100}%"></span>`).join("") : ""}</div><strong>${r.total}</strong></div>`).join("")}
         <div class="mini-legend"><span><i class="s-VERT"></i>Satisfaisant</span><span><i class="s-ORANGE"></i>Vigilance</span><span><i class="s-ROUGE"></i>À prendre en charge</span>${grp.rows.some((r) => r.masked) ? "<span>▨ moins de 5</span>" : ""}</div>
         ${grp.multi ? '<p class="small muted" style="margin:.3rem 0 0">Plusieurs choix possibles par personne.</p>' : ""}</div>`).join("")}</div>`;
-    const comp = `<div class="card"><h3>Comparaison des campagnes</h3><div class="table-wrap"><table class="rt"><thead><tr><th>Campagne</th><th class="num">Bilans</th><th class="num">Satisfaisant</th><th class="num">Vigilance</th><th class="num">À prendre en charge</th><th class="num">Bien-être moyen</th></tr></thead><tbody>
+    const comp = `<div class="card" data-pdf="comparaison"><h3>Comparaison des campagnes</h3><div class="table-wrap"><table class="rt"><thead><tr><th>Campagne</th><th class="num">Bilans</th><th class="num">Satisfaisant</th><th class="num">Vigilance</th><th class="num">À prendre en charge</th><th class="num">Bien-être moyen</th></tr></thead><tbody>
       ${d.comparison.map((x) => x.masked ? `<tr>${td("Campagne", esc(x.nom))}${td("Bilans", '<span class="muted">moins de 5</span>', "num")}${td("Satisfaisant", "—", "num")}${td("Vigilance", "—", "num")}${td("À prendre en charge", "—", "num")}${td("Bien-être moyen", "—", "num")}</tr>`
         : `<tr${x.campaignId === f.campaignId ? ' style="font-weight:700"' : ""}>${td("Campagne", esc(x.nom))}${td("Bilans", x.bilans, "num")}${td("Satisfaisant", x.VERT, "num")}${td("Vigilance", x.ORANGE, "num")}${td("À prendre en charge", x.ROUGE, "num")}${td("Bien-être moyen", x.bienEtre ?? "—", "num")}</tr>`).join("")}
     </tbody></table></div></div>`;
-    return area(`${!d.threshold ? '<div class="banner small">Vue Admin Yodan : le seuil d\'anonymat (moins de 5) ne s\'applique pas.</div>' : ""}${tiles}${part}
-      <div class="dash-row"><div class="card"><h3>Profils</h3>${donut}</div><div class="dash-col"><div class="card dims-card"><h3>Dimensions (moyenne sur 100)</h3>${dims}</div>
+    return area(`${!d.threshold ? '<div class="banner small" data-pdf="avertissement">Vue Admin Yodan : le seuil d\'anonymat (moins de 5) ne s\'applique pas.</div>' : ""}${tiles}${part}
+      <div class="dash-row" data-pdf="profils-dimensions"><div class="card"><h3>Profils</h3>${donut}</div><div class="dash-col"><div class="card dims-card"><h3>Dimensions (moyenne sur 100)</h3>${dims}</div>
         ${alertCard(d.dims.find((x) => x.key === "E"))}</div></div>
       ${signals}
-      <h2>Par groupe</h2>${groups}${comp}`);
+      <div data-pdf="groupes"><h2>Par groupe</h2>${groups}</div>${comp}`);
   }
 
-  /** Groupes affichés (par défaut + pastilles activées) : ce sont eux qui figurent dans l'image exportée. */
+  /** Groupes affichés (par défaut + pastilles activées) : ce sont eux qui figurent dans le PDF exporté. */
   const shownGroupKeys = () => E.GROUPS.filter((x) => x.defaut || S.ui.extraGroups.includes(x.key)).map((x) => x.key);
   const dashClientId = (a) => (a.role === "ADMIN_YODAN" ? camp(S.params.campaignId).clientId : a.clientId);
-  /** Export PNG du tableau de bord (zone #dash-capture, sans `.no-export`). `belowSeuil` : export confirmé malgré l'alerte de seuil (tracé). */
-  function exportDashboardPng(a, clientId, el, belowSeuil) {
+  /** Mise en page A4 (mm) : portrait, marges 10 mm, en-tête répété, pied de page (numéro). */
+  const PDF_PAGE = { w: 210, h: 297, margin: 10, gap: 4, foot: 7 };
+
+  /**
+   * Mise en page des sections dans le PDF (fonction pure, testée).
+   * Même échelle pour toutes les sections (les textes gardent la même taille d'une page à l'autre) ; une section ne se coupe jamais :
+   * elle passe à la page suivante si elle ne tient pas, et une section plus haute qu'une page entière est réduite pour y tenir (centrée).
+   * @param {{ x: number, w: number, h: number }[]} sections  position et taille en px CSS, x relatif au bord gauche de la zone
+   * @param {number} contentWidthPx  largeur de la zone capturée (px CSS)
+   * @param {number} headHeightPx    hauteur de l'en-tête répété (px CSS)
+   * @returns {{ scale: number, headH: number, pages: { index: number, x: number, y: number, w: number, h: number }[][] }}
+   */
+  function pdfLayout(sections, contentWidthPx, headHeightPx, page = PDF_PAGE) {
+    const innerW = page.w - 2 * page.margin, scale = innerW / contentWidthPx, headH = headHeightPx * scale;
+    const top = page.margin + headH + page.gap, bottom = page.h - page.margin - page.foot, avail = bottom - top;
+    const pages = [[]];
+    let y = top;
+    sections.forEach((sec, index) => {
+      let w = sec.w * scale, h = sec.h * scale, x = page.margin + sec.x * scale;
+      if (h > avail) { const k = avail / h; w *= k; h = avail; x = page.margin + (innerW - w) / 2; }
+      if (y + h > bottom + 1e-6 && pages[pages.length - 1].length) { pages.push([]); y = top; }
+      pages[pages.length - 1].push({ index, x, y, w, h });
+      y += h + page.gap;
+    });
+    return { scale, headH, pages };
+  }
+
+  /** Fond opaque derrière un élément (sinon une section transparente, ex. une partie dans une carte, sortirait sur fond noir). */
+  function opaqueBackground(el) {
+    for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+      const bg = getComputedStyle(n).backgroundColor;
+      if (bg && bg !== "transparent" && !/rgba\([^)]*,\s*0\)$/.test(bg)) { return bg; }
+    }
+    return "#ffffff";
+  }
+
+  /** Export PDF du tableau de bord : une capture par section `[data-pdf]`, assemblées en A4. `belowSeuil` : export confirmé malgré l'alerte de seuil (tracé). */
+  function exportDashboardPdf(a, clientId, el, belowSeuil) {
     const node = $("#dash-capture");
     if (!node) { return; }
-    if (!window.htmlToImage) { toast("Export indisponible : la bibliothèque d'image n'a pas pu être chargée (connexion ?).", true); return; }
+    if (!window.htmlToImage || !window.jspdf) { toast("Export indisponible : les bibliothèques d'export n'ont pas pu être chargées (connexion ?).", true); return; }
     const ctx = dashExportContext(a, { ...S.ui.dash, clientId });
     const label = el ? el.textContent : "";
-    if (el) { el.disabled = true; el.textContent = "Préparation de l'image…"; }
+    const progress = (txt) => { if (el && el.isConnected) { el.textContent = txt; } };
+    if (el) { el.disabled = true; }
     node.classList.add("exporting");
-    const w = node.scrollWidth, h = node.scrollHeight;
-    return window.htmlToImage.toPng(node, {
-      pixelRatio: exportPixelRatio(w, h), width: w, height: h, cacheBust: true,
-      backgroundColor: getComputedStyle($("#app")).backgroundColor || "#ffffff",
-      filter: (n) => !(n.classList && n.classList.contains("no-export")),
-    }).then((url) => {
-      const link = document.createElement("a"); link.href = url; link.download = ctx.fichier; document.body.appendChild(link); link.click(); link.remove();
-      log(`Export image (PNG) du tableau de bord (agrégé${belowSeuil ? ", sous le seuil d'anonymat : alerte acceptée" : ""})`, ctx.titre, clientId);
-    }).catch(() => toast("L'image n'a pas pu être générée. Réessayez, ou utilisez un autre navigateur.", true))
+    const cs = getComputedStyle(node), padL = parseFloat(cs.paddingLeft), box = node.getBoundingClientRect();
+    const contentW = node.clientWidth - padL - parseFloat(cs.paddingRight);
+    const head = $(".export-head", node), secs = [...node.querySelectorAll("[data-pdf]")];
+    const measure = (e) => { const r = e.getBoundingClientRect(); return { x: r.left - box.left - padL, w: r.width, h: r.height }; };
+    const layout = pdfLayout(secs.map(measure), contentW, head.getBoundingClientRect().height);
+    const shot = (e) => { const r = e.getBoundingClientRect(); return window.htmlToImage.toPng(e, {
+      pixelRatio: exportPixelRatio(r.width, r.height), width: Math.ceil(r.width), height: Math.ceil(r.height), cacheBust: true,
+      backgroundColor: opaqueBackground(e), filter: (n) => !(n.classList && n.classList.contains("no-export")),
+      /* La marge extérieure de la section serait reprise dans la capture et décalerait le contenu (bas coupé) : on l'annule sur la copie. */
+      style: { margin: "0" } }); };
+    const images = [];
+    /* Captures l'une après l'autre (pas en parallèle) : mémoire maîtrisée sur mobile, progression lisible. */
+    const chain = [head, ...secs].reduce((p, e, i, all) => p.then(() => { progress(`Préparation du PDF… ${i + 1}/${all.length}`); return shot(e).then((u) => images.push(u)); }), Promise.resolve());
+    return chain.then(() => {
+      const { jsPDF } = window.jspdf, P = PDF_PAGE, doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true });
+      const total = layout.pages.length, headW = P.w - 2 * P.margin;
+      const pageRgb = (getComputedStyle($("#app")).backgroundColor.match(/\d+/g) || [255, 255, 255]).slice(0, 3).map(Number);
+      doc.setProperties({ title: `Tableau de bord · ${ctx.titre}`, subject: "Données agrégées", creator: "Yodan (maquette)" });
+      layout.pages.forEach((items, pi) => {
+        if (pi) { doc.addPage(); }
+        doc.setFillColor(...pageRgb); doc.rect(0, 0, P.w, P.h, "F");
+        doc.addImage(images[0], "PNG", P.margin, P.margin, headW, layout.headH, "head", "FAST");
+        items.forEach((it) => doc.addImage(images[it.index + 1], "PNG", it.x, it.y, it.w, it.h, `s${it.index}`, "FAST"));
+        doc.setFontSize(8); doc.setTextColor(87, 102, 113);
+        doc.text(`${ctx.eyebrow} - ${ctx.titre} - données agrégées`, P.margin, P.h - P.margin + 2);
+        doc.text(`Page ${pi + 1} / ${total}`, P.w - P.margin, P.h - P.margin + 2, { align: "right" });
+      });
+      doc.save(ctx.fichier);
+      log(`Export PDF du tableau de bord (agrégé${belowSeuil ? ", sous le seuil d'anonymat : alerte acceptée" : ""})`, ctx.titre, clientId);
+      return { pages: total, sections: secs.map((e) => e.dataset.pdf) };
+    }).catch(() => toast("Le PDF n'a pas pu être généré. Réessayez, ou utilisez un autre navigateur.", true))
       .finally(() => { node.classList.remove("exporting"); if (el && el.isConnected) { el.disabled = false; el.textContent = label; } });
   }
 
-  /** En-tête de l'image exportée : remplace les filtres, absents de l'image. */
+  /** En-tête du PDF exporté (répété sur chaque page) : remplace les filtres, absents du PDF. */
   function dashExportContext(a, f) {
     const c = client(f.clientId), W = E.UNIT_WORD[c.type], g = f.popKey ? E.GROUPS.find((x) => x.key === f.popKey) : null;
     const kf = f.campaignId ? camp(f.campaignId) : null;
@@ -967,11 +1030,11 @@
       filtres: [[W.One, f.unitId ? unitName(c.id, f.unitId) : a.role === "SUP_SECONDAIRE" ? "Toutes mes régions/entreprises" : "Toutes"],
         ["Population", g ? `${g.label}${f.popValue ? ` = ${f.popValue}` : ""}` : "Tout le monde"]],
       date: E.fmtDate(S.now),
-      fichier: `tableau-de-bord-${String(kf ? kf.nom : c.nom).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${E.isoDate(S.now)}.png`,
+      fichier: `tableau-de-bord-${String(kf ? kf.nom : c.nom).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${E.isoDate(S.now)}.pdf`,
     };
   }
 
-  /** Taille de pixel de l'image : 3× (haute résolution), réduite si besoin pour rester sous ~16 millions de pixels (limite des canvas sur iOS). */
+  /** Taille de pixel des captures : 3× (haute résolution), réduite si besoin pour rester sous ~16 millions de pixels (limite des canvas sur iOS). */
   function exportPixelRatio(w, h) { return Math.max(1, Math.min(3, Math.sqrt(16e6 / Math.max(1, w * h)))); }
 
   /** Liste des participants d'une campagne. `psy` : vue du psychologue (mêmes colonnes, sans « Sans réponse », ni export, ni relance). */
@@ -1503,21 +1566,21 @@
       const d = S.ui.cf, type = d.id ? client(d.id).type : d.type;
       download(`modele-${type === "M" ? "regions" : "directions"}.csv`, E.listTemplate("units", type));
     },
-    /** v1.12 : sous le seuil d'anonymat (vue Admin Yodan), une fenêtre prévient avant l'export ; non bloquante (« Exporter quand même »). */
+    /** v1.12 : sous le seuil d'anonymat (vue Admin Yodan), une fenêtre prévient avant l'export PDF ; non bloquante (« Exporter quand même »). */
     "dash-export"(el) {
       const a = me(), clientId = dashClientId(a);
       const low = E.thresholdBreaches(E.dashboard(S.db, a, { ...S.ui.dash, clientId }, S.now), shownGroupKeys());
-      if (!low.length) { return exportDashboardPng(a, clientId, el, false); }
+      if (!low.length) { return exportDashboardPdf(a, clientId, el, false); }
       const max = 8;
       openModal(`<h2>Seuil d'anonymat non respecté</h2>
-        <p>Cette image contient <strong>${plural(low.length, "groupe")} de moins de ${E.SEUIL_ANONYMAT} personnes</strong>. Le client ne les voit pas dans son tableau de bord : une personne pourrait y être reconnue. Vérifiez à qui l'image sera transmise.</p>
+        <p>Ce PDF contient <strong>${plural(low.length, "groupe")} de moins de ${E.SEUIL_ANONYMAT} personnes</strong>. Le client ne les voit pas dans son tableau de bord : une personne pourrait y être reconnue. Vérifiez à qui le PDF sera transmis.</p>
         <ul class="small seuil-list">${low.slice(0, max).map((x) => `<li>${esc(x.bloc)} · ${esc(x.label)} : ${x.total}</li>`).join("")}${low.length > max ? `<li>et ${low.length - max} autre(s)</li>` : ""}</ul>
         <div class="form-actions"><button type="button" class="btn ghost" data-act="modal-close">Annuler</button><button type="button" class="btn" data-act="dash-export-ok">Exporter quand même</button></div>`);
     },
     "dash-export-ok"() {
       closeModal();
       const a = me();
-      return exportDashboardPng(a, dashClientId(a), $('[data-act="dash-export"]'), true);
+      return exportDashboardPdf(a, dashClientId(a), $('[data-act="dash-export"]'), true);
     },
     "parts-export"(el) {
       const k = camp(el.dataset.id), rows = S.ui.lastParticipantRows || [], mut = client(k.clientId).type === "M";
@@ -1947,5 +2010,5 @@
     renderTestsBox();
   }
 
-  window.APP = { boot, S, render, go, loginAs, ACT, FORMS, PRESETS, dashboardBlock, dashExportContext, exportPixelRatio, exportDashboardPng };
+  window.APP = { boot, S, render, go, loginAs, ACT, FORMS, PRESETS, dashboardBlock, dashExportContext, exportPixelRatio, exportDashboardPdf, pdfLayout, PDF_PAGE };
 })();

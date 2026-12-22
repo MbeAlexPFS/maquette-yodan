@@ -7,6 +7,9 @@
 "use strict";
 
 window.EM_VERSIONS = [
+  { version: "v1.13", date: "22/12/2026", items: [
+    "Tableau de bord : l'export devient un PDF A4, une capture par section, en-tête et numéro de page sur chaque page.",
+  ] },
   { version: "v1.12", date: "21/12/2026", items: [
     "Tableau de bord : export en image PNG haute résolution de l'écran des statistiques (sans filtres ni commandes) ; l'export tableur est supprimé.",
     "L'image montre les 5 parties de « Ce que disent les réponses ».",
