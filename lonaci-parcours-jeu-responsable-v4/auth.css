@@ -1,0 +1,66 @@
+/* Maquette Lonaci v4 — écran ④ Connexion (reprend admin/login et admin/login-code de l'application) + boîte mail fictive.
+   Styles limités à .scr-login. */
+.frame > .scr-login { background: linear-gradient(180deg, rgba(246, 237, 226, .7), transparent 320px), #f9fafb; }
+.scr-login .auth-wrap { display: grid; grid-template-columns: minmax(0, 448px); justify-content: center; padding: 48px 20px; }
+@container (max-width: 480px) { .scr-login .auth-wrap { padding: 28px 14px; } }
+
+/* ---------- Carte de connexion ---------- */
+.scr-login .auth-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; box-shadow: 0 20px 25px -5px rgba(229, 231, 235, .6), 0 8px 10px -6px rgba(229, 231, 235, .6); padding: 36px 32px; }
+@container (max-width: 480px) { .scr-login .auth-card { padding: 28px 20px; } }
+.scr-login .a-logo { display: block; height: 56px; width: auto; margin: 0 auto 22px; }
+.scr-login .auth-card h2 { margin: 0; text-align: center; font: 700 1.5rem Montserrat, Arial, sans-serif; color: #4d4747; }
+.scr-login .a-sub { margin: 8px 0 26px; text-align: center; font-size: .875rem; color: #6b7280; }
+.scr-login form { display: flex; flex-direction: column; gap: 18px; }
+.scr-login .a-field { display: flex; flex-direction: column; gap: 6px; font-size: .875rem; font-weight: 500; color: #374151; }
+.scr-login .a-field input { width: 100%; padding: .72rem 1rem; border: 2px solid #e5e7eb; border-radius: 8px; background: #fff; color: #111827; font-size: .9rem; font-weight: 400; transition: border-color .2s, box-shadow .2s; }
+.scr-login .a-field input:focus { outline: none; border-color: #3c210e; box-shadow: 0 0 0 3px rgba(60, 33, 14, .2); }
+.scr-login .a-field input[readonly] { background: #f7f5f3; color: #57504c; }
+.scr-login .a-code { text-align: center; font-size: 1.5rem !important; letter-spacing: .5em; font-weight: 700 !important; }
+.scr-login .a-pwd-row { display: flex; flex-direction: column; gap: 6px; }
+.scr-login .a-forgot { align-self: flex-end; font-size: .82rem; }
+.scr-login .a-check { display: flex; gap: 10px; align-items: flex-start; font-size: .875rem; color: #374151; cursor: pointer; }
+.scr-login .a-check input { margin-top: 3px; width: 16px; height: 16px; accent-color: #3c210e; }
+.scr-login .a-check small { display: block; font-size: .75rem; color: #6b7280; }
+.scr-login .a-btn { width: 100%; padding: .78rem 1rem; border: 0; border-radius: 8px; background: #3c210e; color: #fff; font-weight: 600; font-size: .875rem; cursor: pointer; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, .1); }
+.scr-login .a-btn:hover { background: #2f1a0b; }
+.scr-login .a-link { border: 0; background: none; padding: 0; color: #57504c; font-size: .875rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.scr-login .a-link:hover { color: #3c210e; }
+.scr-login .a-link.strong { color: #3c210e; font-weight: 600; }
+.scr-login .a-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 22px; }
+.scr-login .a-flash { margin: 0 0 18px; padding: .7rem 1rem; border: 1px solid #bbf7d0; background: #f0fdf4; color: #166534; border-radius: 8px; font-size: .875rem; }
+.scr-login .a-err { margin: 0 0 18px; padding: .7rem 1rem; border: 1px solid #fecaca; background: #fef2f2; color: #991b1b; border-radius: 8px; font-size: .875rem; font-weight: 500; }
+.scr-login .a-hint { margin: 18px 0 0; font-size: .8rem; color: #6b7280; }
+.scr-login .a-rules { margin: -6px 0 0; padding: 0; list-style: none; font-size: .8rem; color: #57504c; }
+.scr-login .a-rules li { position: relative; padding-left: 1.3rem; margin-bottom: 2px; }
+.scr-login .a-rules li::before { content: "○"; position: absolute; left: 0; color: #9ca3af; }
+.scr-login .a-rules li.ok { color: #166534; }
+.scr-login .a-rules li.ok::before { content: "✓"; color: #16a34a; font-weight: 700; }
+.scr-login .a-rules li.a-rule-note::before { content: "•"; }
+
+/* ---------- Boîte mail fictive : OUTIL DE LA MAQUETTE, fenêtre ouverte depuis la barre (jamais dans l'écran du produit) ---------- */
+.mail-dlg { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); border: 2px dashed #e0b44a; border-radius: 16px; padding: 18px; background: #fffdf8; box-shadow: 0 20px 50px rgba(0,0,0,.25); color: #2b2523; font-family: Inter, system-ui, Arial, sans-serif; font-size: .86rem; }
+.mail-dlg::backdrop { background: rgba(28,18,10,.45); }
+.mail-dlg .dlg-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+.mail-dlg .btn-sec { border: 1px solid #3c210e; background: #fff; color: #3c210e; border-radius: 9px; padding: .5rem 1rem; font-size: .85rem; font-weight: 700; cursor: pointer; }
+.mock-btn b { display: inline-block; min-width: 1.3em; margin-left: .2rem; padding: 0 .3em; border-radius: 9px; background: #ffd9a8; color: #2a1608; font-size: .75rem; text-align: center; }
+.mail-dlg .mb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mail-dlg h2 { margin: 0; font: 700 1rem Montserrat, Arial, sans-serif; color: #3c210e; }
+.mail-dlg .mb-badge { font-size: .64rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: #8a5a00; background: #fff1cc; border: 1px dashed #e0b44a; border-radius: 6px; padding: .1rem .4rem; }
+.mail-dlg .mb-sub, .mail-dlg .mb-empty { margin: 6px 0 12px; color: #6b7280; font-size: .8rem; }
+.mail-dlg .mb-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 230px; overflow: auto; }
+.mail-dlg .mb-item { display: block; width: 100%; text-align: left; border: 1px solid #ece4d6; background: #fff; border-radius: 9px; padding: .5rem .7rem; cursor: pointer; }
+.mail-dlg .mb-item b { display: block; font-size: .82rem; color: #2b2523; }
+.mail-dlg .mb-item span { font-size: .74rem; color: #6b7280; overflow-wrap: anywhere; }
+.mail-dlg .mb-item:hover, .mail-dlg .mb-item.on { border-color: #3c210e; background: #f6ede2; }
+.mail-dlg .mb-read { border-top: 1px solid #ece4d6; padding-top: 12px; }
+.mail-dlg .mb-meta { margin: 0 0 10px; font-size: .76rem; color: #57504c; overflow-wrap: anywhere; }
+.mail-dlg .mb-meta b { font-size: .86rem; color: #2b2523; }
+/* Corps de l'e-mail : même rendu que resources/views/mail/otp-code.blade.php */
+.mail-dlg .mail-paper { background: #fff; border: 1px solid #e7e2dd; border-radius: 12px; padding: 20px; font-family: Arial, sans-serif; color: #2b2523; font-size: .9rem; }
+.mail-dlg .mail-paper p { margin: 0 0 12px; }
+.mail-dlg .mail-paper p:last-child { margin-bottom: 0; }
+.mail-dlg .mail-code { font-size: 1.8rem; font-weight: bold; letter-spacing: 6px; color: #3c210e; }
+.mail-dlg .mail-small { font-size: .8rem; color: #57504c; }
+.mail-dlg .mail-btn { display: inline-block; border: 0; border-radius: 8px; background: #3c210e; color: #fff; font-weight: 700; padding: .65rem 1.1rem; cursor: pointer; }
+.mail-dlg .mail-btn:hover { background: #2f1a0b; }
+.mail-dlg .mb-use { margin-top: 10px; border: 1px solid #3c210e; background: #fff; color: #3c210e; border-radius: 8px; padding: .4rem .8rem; font-size: .8rem; font-weight: 600; cursor: pointer; }
